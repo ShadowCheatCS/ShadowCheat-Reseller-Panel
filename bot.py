@@ -171,11 +171,14 @@ async def main():
         await m.answer(f"🎉 <b>Покупка успешно оформлена!</b>\n\n🔥 Товар: ShadowCheat\n⏳ Срок: {d} дней\n🔢 Количество: {q}\n💳 Списано: <b>{fmt(total,u['currency'])}</b>\n\n🔑 <b>Ваши ключи:</b>")
         for i, item in enumerate(stock,1):
             await m.answer(f"🔐 <b>Ключ {i}/{q}</b>\n<code>{item['key']}</code>")
-        await m.answer("📋 Все ключи можно скопировать одной кнопкой ниже.",
-          reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="📋 Скопировать все ключи",copy_text=CopyTextButton(text=keys))],
-            [InlineKeyboardButton(text="🏠 Вернуться в меню",callback_data="menu")]
-          ]))
+        if len(keys) <= 256:
+            copy_rows=[[InlineKeyboardButton(text="📋 Скопировать все ключи",copy_text=CopyTextButton(text=keys))]]
+            note="📋 Нажмите кнопку — все ключи скопируются в буфер обмена."
+        else:
+            copy_rows=[[InlineKeyboardButton(text=f"📋 Ключ {i}",copy_text=CopyTextButton(text=item))] for i,item in enumerate([x["key"] for x in stock],1)]
+            note="ℹ️ Telegram ограничивает текст одной кнопки копирования 256 символами. Для этого заказа доступны отдельные кнопки копирования каждого ключа."
+        copy_rows.append([InlineKeyboardButton(text="🏠 Вернуться в меню",callback_data="menu")])
+        await m.answer(note,reply_markup=InlineKeyboardMarkup(inline_keyboard=copy_rows))
 
     @dp.callback_query(F.data=="copy")
     async def copy(c:CallbackQuery):
