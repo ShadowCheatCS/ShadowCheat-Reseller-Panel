@@ -12,7 +12,7 @@ header{padding:22px 4px 18px;display:flex;align-items:center;justify-content:spa
 </style></head><body>
 <header><div class="brand">SHADOW<span>CHEAT</span></div><div class="avatar" id="avatar">S</div></header>
 <main>
-<section class="view active" id="home"><div class="hero"><div class="eyebrow">ЛИЧНЫЙ КАБИНЕТ</div><div style="font-size:18px;font-weight:750;margin-top:8px" id="hello">Добро пожаловать</div><div class="balance" id="balance">$0.00</div><div class="muted">Ваш баланс</div><div class="actions"><button class="btn" onclick="show('shop')">Открыть магазин</button><button class="btn secondary" onclick="show('profile')">Профиль</button></div></div>
+<section class="view active" id="home"><div class="hero"><div class="eyebrow">ЛИЧНЫЙ КАБИНЕТ</div><div style="font-size:18px;font-weight:750;margin-top:8px" id="hello">Добро пожаловать</div><div class="balance" id="balance">$0.00</div><div class="muted">Ваш баланс</div><div class="actions"><button class="btn" onclick="openTopUp()">Пополнить</button><button class="btn secondary" onclick="show('shop')">Магазин</button><button class="btn secondary" onclick="show('profile')">Профиль</button></div></div>
 <div class="section"><h2>Быстрый доступ</h2><small>SHADOWCHEAT</small></div><div class="product"><div class="producttop"><b>🔥 ShadowCheat</b><span class="tag">DIGITAL PRODUCT</span></div><p class="muted">Выберите срок действия и получите ключ после оформления покупки.</p><button class="btn" onclick="show('shop')">Перейти к тарифам →</button></div></section>
 <section class="view" id="shop"><div class="section"><h2>Магазин</h2><small>Тарифы</small></div><div class="product"><div class="producttop"><b>🔥 ShadowCheat</b><span class="tag" id="catalogstatus">Загрузка…</span></div><p class="muted">Выберите срок и количество ключей. Оплата производится с внутреннего баланса.</p></div><div class="periods" id="periods"></div><p class="notice" id="shopnotice">Подключаем защищённое соединение с ботом…</p></section>
 <section class="view" id="keys"><div class="section"><h2>Мои покупки</h2><small>История</small></div><div id="historylist"><div class="empty">Загрузка истории…</div></div></section>
@@ -33,6 +33,7 @@ readTelegramData();
 window.addEventListener('pageshow',readTelegramData);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)readTelegramData();});
 let me=null,catalog=[];
+function openTopUp(){const url='https://t.me/kmcvc';if(tg?.openTelegramLink)tg.openTelegramLink(url);else window.open(url,'_blank');}
 function show(id,el){document.querySelectorAll('.view').forEach(x=>x.classList.toggle('active',x.id===id));document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('active',x.dataset.view===id));if(el)el.classList.add('active');window.scrollTo(0,0);if(id==='keys')loadHistory()}
 function money(v,c){return c==='RUB'?v.toFixed(2)+' ₽':'$'+v.toFixed(2)}
 async function api(path,body){if(!readTelegramData())throw Error('Telegram не передал данные Mini App. Закройте магазин и откройте его кнопкой в меню бота ещё раз.');const r=await fetch(API_BASE+path,{method:body?'POST':'GET',headers:{'Authorization':'tma '+initData,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});if(!r.ok){let t=await r.text();throw Error(t||('Ошибка '+r.status))}return r.json()}
