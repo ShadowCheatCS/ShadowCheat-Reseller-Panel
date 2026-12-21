@@ -202,7 +202,7 @@ async def main():
         if len(stock)<q: return await m.answer(f"Недостаточно ключей. В наличии: {len(stock)}.")
         if u["balance"]<total: return await m.answer(f"Недостаточно средств. Нужно {fmt(total,u['currency'])}; баланс {fmt(u['balance'],u['currency'])}.")
         keys=[x["key"] for x in stock]
-        lines="\n".join(f"{i}. <code>{html.escape(key)}</code>" for i,key in enumerate(keys,1))
+        lines="\n".join(f"{i}. <code>{html.escape(key.strip())}</code>" for i,key in enumerate(keys,1))
         if len(lines)>3700: return await m.answer("Ключи слишком длинные для одного сообщения. Уменьшите количество.")
         DB.execute("DELETE FROM stock WHERE id IN (%s)" % ",".join("?"*q),[x["id"] for x in stock])
         DB.execute("UPDATE users SET balance=balance-? WHERE uid=?",(total,uid))
@@ -214,7 +214,7 @@ async def main():
         DB.execute("INSERT INTO issued(uid,keys) VALUES(?,?)",(uid,"\n".join(keys)))
         DB.commit(); await state.clear()
         text=f"🎉 <b>Покупка оформлена!</b>\n\n🔥 ShadowCheat\n⏳ Срок: {d} дней\n🔢 Количество: {q}\n💳 Списано: <b>{fmt(total,u['currency'])}</b>\n\n🔑 <b>Ваши ключи:</b>\n{lines}"
-        all_keys="\\n".join(keys)
+        all_keys="\n".join(key.strip() for key in keys)
         if len(all_keys)<=256:
             buttons=[[InlineKeyboardButton(text="📋 Скопировать все ключи",copy_text=CopyTextButton(text=all_keys))]]
             await m.answer(text,reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
