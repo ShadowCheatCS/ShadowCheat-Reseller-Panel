@@ -8,7 +8,7 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.context import FSMContext
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
-from aiohttp import web
+from aiohttp import web, ClientSession, ClientTimeout
 from miniapp_api import create_app
 
 load_dotenv()
@@ -65,6 +65,7 @@ def menu(uid):
     return InlineKeyboardMarkup(inline_keyboard=[[b] for b in buttons])
 def bottom_menu(uid):
     rows=[[KeyboardButton(text="🌐 Открыть магазин",web_app=WebAppInfo(url="https://shadowcheatcs.github.io/ShadowCheat-Reseller-Panel/"))],
+          [KeyboardButton(text="🔄 Сброс устройства")],
           [KeyboardButton(text="🛍️ Категории"),KeyboardButton(text="👤 Профиль")],
           [KeyboardButton(text="⚙️ Настройки")]]
     if get_user(uid)["role"] in ("admin","owner"): rows.append([KeyboardButton(text="🛠️ Админ-панель")])
@@ -91,7 +92,7 @@ async def notify_owners(bot, text, reply_markup=None):
         except Exception: pass
 
 class S(StatesGroup):
-    qty=State(); custom_qty=State(); promo=State(); broadcast=State(); price=State(); access=State(); balance=State(); createpromo=State(); stock=State(); admin=State(); rights=State()
+    hwid_key=State(); qty=State(); custom_qty=State(); promo=State(); broadcast=State(); price=State(); access=State(); balance=State(); createpromo=State(); stock=State(); admin=State(); rights=State()
 
 async def main():
     if not TOKEN: raise RuntimeError("Заполните BOT_TOKEN в .env")
@@ -117,6 +118,101 @@ async def main():
             await m.answer(" ",reply_markup=ReplyKeyboardRemove())
             await m.answer("✨ <b>Добро пожаловать в ShadowCheat!</b>\n\nНажмите «🌐 Открыть магазин» под строкой ввода, чтобы открыть Mini App. Остальные разделы доступны на клавиатуре ниже.",
                            reply_markup=bottom_menu(m.from_user.id))
+
+
+    MODKEY_API_KEY=os.getenv("MODKEY_API_KEY","").strip()
+    MODKEY_SOFT_ID=os.getenv("MODKEY_SOFT_ID","24").strip()
+
+    async def modkey_action(method, key):
+        if not MODKEY_API_KEY:
+            return None, "Владелец ещё не настроил MODKEY_API_KEY в Bothost."
+        try:
+            soft_id=int(MODKEY_SOFT_ID)
+        except ValueError:
+            return None, "Неверный MODKEY_SOFT_ID в настройках Bothost."
+        payload={"api_key":MODKEY_API_KEY,"method":method,"soft_id":soft_id,"key":key}
+        timeout=ClientTimeout(total=20)
+        async with ClientSession(timeout=timeout) as session:
+            async with session.post("https://mod.wtf/api/v2/action",json=payload) as resp:
+                try: data=await resp.json(content_type=None)
+                except Exception: data={"error":(await resp.text())[:300]}
+                if resp.status != 200 or (isinstance(data,dict) and data.get("error")):
+                    err=data.get("error","HTTP "+str(resp.status)) if isinstance(data,dict) else "HTTP "+str(resp.status)
+                    return None, str(err)
+                return data, None
+
+    def key_info_text(data, key):
+        obj=data.get("key",data.get("data",data)) if isinstance(data,dict) else {}
+        if isinstance(obj,list): obj=obj[0] if obj else {}
+        if not isinstance(obj,dict): obj={}
+        def pick(*names):
+            for name in names:
+                value=obj.get(name)
+                if value not in (None,""): return str(value)
+            return "не указано"
+        return ("🔑 <b>Информация о ключе</b>\n\n"
+                f"Ключ: <code>{html.escape(key)}</code>\n"
+                f"Продукт: {html.escape(pick('software_name','software','product','name'))}\n"
+                f"Статус: {html.escape(pick('status','state'))}\n"
+                f"Срок действия: {html.escape(pick('expires_at','expiry','expires','expiration'))}\n"
+                f"Устройства: {html.escape(pick('devices_count','hwid_count','devices','hwids'))}\n"
+                f"Сбросов использовано: {html.escape(pick('hwid_resets_used'))}")
+
+    @dp.message(F.text=="🔄 Сброс устройства")
+    async def begin_hwid_reset(m:Message,state:FSMContext):
+        u=get_user(m.from_user.id,m.from_user.username,m.from_user.first_name)
+        if not u["access"]: return await m.answer("⛔ Доступ не выдан.")
+        await state.set_state(S.hwid_key)
+        await m.answer("🔑 Введите ключ, для которого нужно сбросить привязку устройства:")
+
+    @dp.message(S.hwid_key)
+    async def lookup_hwid_key(m:Message,state:FSMContext):
+        key=(m.text or "").strip()
+        if not key or len(key)>200 or any(ch.isspace() for ch in key):
+            return await m.answer("Некорректный формат ключа. Отправьте ключ одной строкой.")
+        owned=False
+        for row in DB.execute("SELECT keys FROM issued WHERE uid=?",(m.from_user.id,)).fetchall():
+            if key in [x.strip() for x in (row["keys"] or "").splitlines()]:
+                owned=True; break
+        if not owned:
+            await state.clear()
+            return await m.answer("⛔ Этот ключ не найден среди ключей, выданных вам через магазин.")
+        data,error=await modkey_action("get-key",key)
+        if error:
+            await state.clear()
+            return await m.answer("Не удалось проверить ключ в ModKey: "+html.escape(error))
+        await state.clear()
+        await m.answer(key_info_text(data,key),
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="🔄 Сбросить устройство",callback_data="hwid:confirm")],
+                [InlineKeyboardButton(text="Отмена",callback_data="hwid:cancel")]
+            ]))
+
+    @dp.callback_query(F.data=="hwid:cancel")
+    async def cancel_hwid_reset(c:CallbackQuery):
+        await c.message.edit_reply_markup(reply_markup=None)
+        await c.answer("Отменено.")
+
+    @dp.callback_query(F.data=="hwid:confirm")
+    async def confirm_hwid_reset(c:CallbackQuery):
+        if not get_user(c.from_user.id,c.from_user.username,c.from_user.first_name)["access"]:
+            return await c.answer("Доступ запрещён.",show_alert=True)
+        text=c.message.text or ""
+        import re
+        match=re.search(r"Ключ: <code>(.*?)</code>",text)
+        if not match:
+            return await c.answer("Не удалось определить ключ. Введите его заново.",show_alert=True)
+        key=html.unescape(match.group(1))
+        owned=any(key in [x.strip() for x in (r["keys"] or "").splitlines()]
+                  for r in DB.execute("SELECT keys FROM issued WHERE uid=?",(c.from_user.id,)).fetchall())
+        if not owned:
+            return await c.answer("Этот ключ вам не принадлежит.",show_alert=True)
+        await c.answer("Выполняю сброс…")
+        data,error=await modkey_action("reset-key-hwid",key)
+        if error:
+            await c.message.edit_text("❌ Сброс не выполнен: "+html.escape(error))
+        else:
+            await c.message.edit_text("✅ <b>Устройства сброшены.</b> Теперь ключ можно использовать на новом устройстве.")
 
     @dp.callback_query(F.data.startswith("ownergrant:"))
     async def owner_grant(c:CallbackQuery):
