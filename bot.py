@@ -64,7 +64,7 @@ def menu(uid):
     buttons=[InlineKeyboardButton(text=t,callback_data=d) for t,d in rows]
     return InlineKeyboardMarkup(inline_keyboard=[[b] for b in buttons])
 def bottom_menu(uid):
-    rows=[[KeyboardButton(text="🌐 Открыть магазин",web_app=WebAppInfo(url="https://shadowcheatcs.github.io/ShadowCheat-Reseller-Panel/"))],
+    rows=[[KeyboardButton(text="🌐 Веб-приложение")],
           [KeyboardButton(text="🔄 Сброс устройства")],
           [KeyboardButton(text="🛍️ Категории"),KeyboardButton(text="👤 Профиль")],
           [KeyboardButton(text="⚙️ Настройки")]]
@@ -116,7 +116,7 @@ async def main():
             await m.answer("⛔ <b>Доступ пока не открыт</b>\n\nОжидайте, пока владелец панели выдаст вам разрешение.")
         else:
             await m.answer("♻️ Обновляю меню…",reply_markup=ReplyKeyboardRemove())
-            await m.answer("✨ <b>Добро пожаловать в ShadowCheat!</b>\n\nНажмите «🌐 Открыть магазин» под строкой ввода, чтобы открыть Mini App. Остальные разделы доступны на клавиатуре ниже.",
+            await m.answer("✨ <b>Добро пожаловать в ShadowCheat!</b>\n\nНажмите «🌐 Веб-приложение» под строкой ввода, затем кнопку «🛍️ Открыть магазин». Остальные разделы доступны на клавиатуре ниже.",
                            reply_markup=bottom_menu(m.from_user.id))
 
 
@@ -224,6 +224,15 @@ async def main():
         except Exception: pass
         await c.message.edit_reply_markup(reply_markup=None)
         await c.answer("Доступ выдан.")
+
+    @dp.message(F.text=="🌐 Веб-приложение")
+    async def show_webapp_button(m:Message):
+        if not get_user(m.from_user.id,m.from_user.username,m.from_user.first_name)["access"]:
+            return await m.answer("⛔ Доступ не выдан.")
+        await m.answer("🌐 <b>Веб-приложение ShadowCheat</b>\\nНажмите кнопку ниже, чтобы открыть магазин.",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
+                InlineKeyboardButton(text="🛍️ Открыть магазин",web_app=WebAppInfo(url="https://shadowcheatcs.github.io/ShadowCheat-Reseller-Panel/"))
+            ]]))
 
     @dp.message(F.text.in_({"🛍️ Категории","👤 Профиль","⚙️ Настройки","🛠️ Админ-панель"}))
     async def bottom_navigation(m:Message):
