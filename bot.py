@@ -162,21 +162,19 @@ async def main():
     async def begin_hwid_reset(m:Message,state:FSMContext):
         u=get_user(m.from_user.id,m.from_user.username,m.from_user.first_name)
         if not u["access"]: return await m.answer("⛔ Доступ не выдан.")
+        if u["role"] not in ("admin","owner"): return await m.answer("⛔ Сброс ключей всей панели доступен только администраторам.")
         await state.set_state(S.hwid_key)
-        await m.answer("🔑 Введите ключ, для которого нужно сбросить привязку устройства:")
+        await m.answer("🔑 Введите любой ключ из ModKey. Доступны ключи всего подключённого ПО, не только купленные через магазин:")
 
     @dp.message(S.hwid_key)
     async def lookup_hwid_key(m:Message,state:FSMContext):
         key=(m.text or "").strip()
         if not key or len(key)>200 or any(ch.isspace() for ch in key):
             return await m.answer("Некорректный формат ключа. Отправьте ключ одной строкой.")
-        owned=False
-        for row in DB.execute("SELECT keys FROM issued WHERE uid=?",(m.from_user.id,)).fetchall():
-            if key in [x.strip() for x in (row["keys"] or "").splitlines()]:
-                owned=True; break
-        if not owned:
+        u=get_user(m.from_user.id,m.from_user.username,m.from_user.first_name)
+        if u["role"] not in ("admin","owner"):
             await state.clear()
-            return await m.answer("⛔ Этот ключ не найден среди ключей, выданных вам через магазин.")
+            return await m.answer("⛔ Недостаточно прав для проверки ключей всей панели.")
         data,error=await modkey_action("get-key",key)
         if error:
             await state.clear()
@@ -195,18 +193,15 @@ async def main():
 
     @dp.callback_query(F.data=="hwid:confirm")
     async def confirm_hwid_reset(c:CallbackQuery):
-        if not get_user(c.from_user.id,c.from_user.username,c.from_user.first_name)["access"]:
-            return await c.answer("Доступ запрещён.",show_alert=True)
+        u=get_user(c.from_user.id,c.from_user.username,c.from_user.first_name)
+        if not u["access"] or u["role"] not in ("admin","owner"):
+            return await c.answer("Сброс ключей всей панели доступен только администраторам.",show_alert=True)
         text=c.message.text or ""
         import re
         match=re.search(r"Ключ: <code>(.*?)</code>",text)
         if not match:
             return await c.answer("Не удалось определить ключ. Введите его заново.",show_alert=True)
         key=html.unescape(match.group(1))
-        owned=any(key in [x.strip() for x in (r["keys"] or "").splitlines()]
-                  for r in DB.execute("SELECT keys FROM issued WHERE uid=?",(c.from_user.id,)).fetchall())
-        if not owned:
-            return await c.answer("Этот ключ вам не принадлежит.",show_alert=True)
         await c.answer("Выполняю сброс…")
         data,error=await modkey_action("reset-key-hwid",key)
         if error:
