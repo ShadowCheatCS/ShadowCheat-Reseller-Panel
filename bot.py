@@ -19,7 +19,7 @@ DEFAULT = {1: 50, 7: 200, 14: 350, 30: 500, 60: 900}
 
 def init():
     DB.executescript("""
-    CREATE TABLE IF NOT EXISTS users(uid INTEGER PRIMARY KEY, username TEXT, access INTEGER DEFAULT 0, role TEXT DEFAULT 'user', rights TEXT DEFAULT '', balance REAL DEFAULT 0, currency TEXT DEFAULT 'USD');
+    CREATE TABLE IF NOT EXISTS users(uid INTEGER PRIMARY KEY, username TEXT, first_name TEXT, access INTEGER DEFAULT 0, role TEXT DEFAULT 'user', rights TEXT DEFAULT '', balance REAL DEFAULT 0, currency TEXT DEFAULT 'USD');
     CREATE TABLE IF NOT EXISTS prices(days INTEGER PRIMARY KEY, rub REAL NOT NULL);
     CREATE TABLE IF NOT EXISTS stock(id INTEGER PRIMARY KEY AUTOINCREMENT, days INTEGER, key TEXT UNIQUE, added_by INTEGER);
     CREATE TABLE IF NOT EXISTS promos(code TEXT PRIMARY KEY, kind TEXT, amount REAL, uses INTEGER);
@@ -28,21 +28,21 @@ def init():
     CREATE TABLE IF NOT EXISTS purchases(id INTEGER PRIMARY KEY AUTOINCREMENT, uid INTEGER, days INTEGER, qty INTEGER, total REAL, created TEXT);
     CREATE TABLE IF NOT EXISTS issued(id INTEGER PRIMARY KEY AUTOINCREMENT, uid INTEGER, keys TEXT);
     """)
+    columns={r["name"] for r in DB.execute("PRAGMA table_info(users)")}
+    if "first_name" not in columns: DB.execute("ALTER TABLE users ADD COLUMN first_name TEXT")
     for d,p in DEFAULT.items(): DB.execute("INSERT OR IGNORE INTO prices VALUES(?,?)",(d,p))
     DB.execute("UPDATE users SET currency='USD' WHERE currency='RUB'")
     for uid in OWNERS:
         DB.execute("INSERT INTO users(uid,access,role,rights) VALUES(?,1,'owner','all') ON CONFLICT(uid) DO UPDATE SET access=1,role='owner',rights='all'",(uid,))
     DB.commit()
 
-def get_user(uid, username=None):
+def get_user(uid, username=None, first_name=None):
     u=DB.execute("SELECT * FROM users WHERE uid=?",(uid,)).fetchone()
     if not u:
-        DB.execute("INSERT INTO users(uid,username) VALUES(?,?)",(uid,username)); DB.commit()
-        u=DB.execute("SELECT * FROM users WHERE uid=?",(uid,)).fetchone()
-    elif username != u["username"]:
-        DB.execute("UPDATE users SET username=? WHERE uid=?",(username,uid)); DB.commit()
-        u=DB.execute("SELECT * FROM users WHERE uid=?",(uid,)).fetchone()
-    return u
+        DB.execute("INSERT INTO users(uid,username,first_name) VALUES(?,?,?)",(uid,username,first_name)); DB.commit()
+    else:
+        DB.execute("UPDATE users SET username=?,first_name=COALESCE(?,first_name) WHERE uid=?",(username,first_name,uid)); DB.commit()
+    return DB.execute("SELECT * FROM users WHERE uid=?",(uid,)).fetchone()
 
 def allowed(uid, right):
     u=get_user(uid)
@@ -60,7 +60,7 @@ def bottom_menu(uid):
     if get_user(uid)["role"] in ("admin","owner"): rows.append([KeyboardButton(text="🛠️ Админ-панель")])
     return ReplyKeyboardMarkup(keyboard=rows,resize_keyboard=True,is_persistent=True)
 def admin_kb():
-    return kb([("📣 Рассылка","a:broadcast"),("💸 Изменить цены","a:price"),("🔐 Доступ пользователю","a:access"),("💰 Выдать баланс","a:balance"),("🎟️ Создать промокод","a:promo"),("📦 Загрузить ключи","a:stock"),("👑 Выдать администратора","a:admin"),("🧩 Настроить права","a:rights"),("📊 Статистика продаж","stats"),("🏠 В меню","menu")])
+    return kb([("📣 Рассылка","a:broadcast"),("💸 Изменить цены","a:price"),("🔐 Доступ пользователю","a:access"),("💰 Выдать баланс","a:balance"),("🎟️ Создать промокод","a:promo"),("📦 Загрузить ключи","a:stock"),("👑 Выдать администратора","a:admin"),("🧩 Настроить права","a:rights"),("📊 Статистика продаж","stats"),("👥 Все пользователи","users:0"),("🏠 В меню","menu")])
 def resolve_user(identifier):
     value=(identifier or "").strip()
     if value.startswith("@"): value=value[1:]
@@ -92,7 +92,7 @@ async def main():
     @dp.message(CommandStart())
     async def start(m:Message):
         existing=DB.execute("SELECT uid FROM users WHERE uid=?",(m.from_user.id,)).fetchone()
-        u=get_user(m.from_user.id,m.from_user.username)
+        u=get_user(m.from_user.id,m.from_user.username,m.from_user.first_name)
         notice=("🆕 <b>Новый пользователь запустил ShadowCheat</b>" if not existing else "👋 <b>Пользователь открыл ShadowCheat</b>")
         notice += f"\n👤 @{m.from_user.username or 'без username'}\n🆔 <code>{m.from_user.id}</code>\n🔐 Доступ: {'есть' if u['access'] else 'не выдан'}"
         owner_markup=None
@@ -236,7 +236,7 @@ async def main():
 
     @dp.callback_query(F.data=="profile")
     async def profile(c:CallbackQuery):
-        u=get_user(c.from_user.id,c.from_user.username)
+        u=get_user(c.from_user.id,c.from_user.username,c.from_user.first_name)
         await c.message.edit_text(f"👤 Профиль\nЮзернейм: @{u['username'] or 'не указан'}\nTelegram ID: <code>{u['uid']}</code>\nБаланс: {fmt(u['balance'],u['currency'])}",
           reply_markup=kb([("Ввести промокод","enterpromo"),("В меню","menu")])); await c.answer()
 
@@ -273,6 +273,25 @@ async def main():
     async def admin(c:CallbackQuery):
         if not allowed(c.from_user.id,"broadcast"): return await c.answer("Нет прав",show_alert=True)
         await c.message.edit_text("Админ-панель ShadowCheat:",reply_markup=admin_kb()); await c.answer()
+
+    @dp.callback_query(F.data.startswith("users:"))
+    async def users_list(c:CallbackQuery):
+        if not allowed(c.from_user.id,"broadcast"): return await c.answer("Нет прав",show_alert=True)
+        try: page=max(0,int(c.data.split(":")[1]))
+        except (ValueError,IndexError): page=0
+        per_page=8
+        total=DB.execute("SELECT COUNT(*) n FROM users").fetchone()["n"]
+        rows=DB.execute("SELECT uid,username,first_name,balance,currency FROM users ORDER BY uid LIMIT ? OFFSET ?",(per_page,page*per_page)).fetchall()
+        if not rows:
+            page=max(0,(total-1)//per_page)
+            rows=DB.execute("SELECT uid,username,first_name,balance,currency FROM users ORDER BY uid LIMIT ? OFFSET ?",(per_page,page*per_page)).fetchall()
+        lines=[f"<b>{page*per_page+i+1}. {html.escape(x['first_name'] or 'Не указано')}</b>\nЮзер: @{html.escape(x['username'] or 'не указан')}\nID: <code>{x['uid']}</code>\nБаланс: {fmt(x['balance'],x['currency'])}" for i,x in enumerate(rows)]
+        text=f"👥 <b>Пользователи бота</b>\nВсего: {total}\nСтраница {page+1}/{max(1,(total+per_page-1)//per_page)}\n\n"+("\n\n".join(lines) if lines else "Пользователей пока нет.")
+        buttons=[]
+        if page>0: buttons.append(("⬅️ Назад",f"users:{page-1}"))
+        if (page+1)*per_page<total: buttons.append(("➡️ Далее",f"users:{page+1}"))
+        buttons.append(("🛠️ Админ-панель","admin"))
+        await c.message.edit_text(text,reply_markup=kb(buttons)); await c.answer()
 
     @dp.callback_query(F.data=="stats")
     async def stats(c:CallbackQuery):
