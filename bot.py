@@ -3,7 +3,7 @@ from datetime import datetime
 from dotenv import load_dotenv
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import CommandStart
-from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton, ReplyKeyboardMarkup, KeyboardButton, CopyTextButton
+from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton, ReplyKeyboardMarkup, KeyboardButton, CopyTextButton, WebAppInfo
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.context import FSMContext
 from aiogram.client.default import DefaultBotProperties
@@ -64,7 +64,8 @@ def menu(uid):
     return kb(rows)
 def bottom_menu(uid):
     rows=[[KeyboardButton(text="🛍️ Категории"),KeyboardButton(text="👤 Профиль")],
-          [KeyboardButton(text="⚙️ Настройки")]]
+          [KeyboardButton(text="⚙️ Настройки")],
+          [KeyboardButton(text="🌐 Открыть магазин",web_app=WebAppInfo(url="https://shadowcheatcs.github.io/ShadowCheat-Reseller-Panel/"))]]
     if get_user(uid)["role"] in ("admin","owner"): rows.append([KeyboardButton(text="🛠️ Админ-панель")])
     return ReplyKeyboardMarkup(keyboard=rows,resize_keyboard=True,is_persistent=True)
 def admin_kb():
