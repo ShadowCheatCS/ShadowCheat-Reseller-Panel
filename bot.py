@@ -142,21 +142,68 @@ async def main():
                 return data, None
 
     def key_info_text(data, key):
-        obj=data.get("key",data.get("data",data)) if isinstance(data,dict) else {}
-        if isinstance(obj,list): obj=obj[0] if obj else {}
-        if not isinstance(obj,dict): obj={}
-        def pick(*names):
-            for name in names:
-                value=obj.get(name)
-                if value not in (None,""): return str(value)
-            return "не указано"
-        return ("🔑 <b>Информация о ключе</b>\n\n"
-                f"Ключ: <code>{html.escape(key)}</code>\n"
-                f"Продукт: {html.escape(pick('software_name','software','product','name'))}\n"
-                f"Статус: {html.escape(pick('status','state'))}\n"
-                f"Срок действия: {html.escape(pick('expires_at','expiry','expires','expiration'))}\n"
-                f"Устройства: {html.escape(pick('devices_count','hwid_count','devices','hwids'))}\n"
-                f"Сбросов использовано: {html.escape(pick('hwid_resets_used'))}")
+        # ModKey get-key response: {"ok": true, "data": {...}}
+        obj = data.get("data", data.get("key", data)) if isinstance(data, dict) else {}
+        if isinstance(obj, list):
+            obj = obj[0] if obj else {}
+        if not isinstance(obj, dict):
+            obj = {}
+
+        def value(name, default="не указано"):
+            v = obj.get(name)
+            return default if v is None or v == "" else v
+
+        game_names = {"standoff2": "Standoff 2"}
+        game = value("game")
+        game = game_names.get(str(game).lower(), str(game)) if game != "не указано" else game
+
+        duration = value("duration")
+        duration = f"{duration} дн." if duration != "не указано" else duration
+        expiry = value("expired_date")
+        devices = obj.get("devices")
+        if isinstance(devices, list):
+            if devices:
+                device_lines = []
+                for i, device in enumerate(devices, 1):
+                    if isinstance(device, dict):
+                        label = device.get("name") or device.get("device") or device.get("hwid") or device.get("id") or str(device)
+                    else:
+                        label = str(device)
+                    device_lines.append(f"{i}. {html.escape(str(label))}")
+                devices_text = "\\n".join(device_lines)
+            else:
+                devices_text = "Нет привязанных устройств"
+        else:
+            devices_text = html.escape(str(value("devices")))
+
+        status = value("status")
+        active = value("active")
+        status_labels = {"1": "Активен", "0": "Неактивен", "2": "Заблокирован"}
+        status_text = status_labels.get(str(status), str(status))
+        if str(active) == "0":
+            status_text += " (выключен)"
+        elif str(active) == "1" and status_text == "не указано":
+            status_text = "Активен"
+
+        resets_used = value("hwid_resets_used")
+        reset_limit = value("hwid_reset_limit")
+        resets_text = f"{resets_used} из {reset_limit}" if reset_limit != "не указано" else str(resets_used)
+        max_devices = value("max_devices")
+        unlimited = obj.get("unlimited_devices") is True
+        device_limit = "Без ограничений" if unlimited else str(max_devices)
+
+        return ("🔑 <b>Информация о ключе</b>\\n\\n"
+                f"Ключ: <code>{html.escape(key)}</code>\\n"
+                f"Игра/ПО: {html.escape(str(game))}\\n"
+                f"Тип ключа: {html.escape(str(value('key_type')))}\\n"
+                f"Статус: <b>{html.escape(status_text)}</b>\\n"
+                f"Срок действия: {html.escape(str(duration))}\\n"
+                f"Дата окончания: {html.escape(str(expiry))}\\n"
+                f"Устройства: {html.escape(str(value('devices_used', 0)))}/{html.escape(device_limit)}\\n"
+                f"Привязанные устройства:\\n{devices_text}\\n"
+                f"Сбросов HWID: {html.escape(resets_text)}\\n"
+                f"Создан: {html.escape(str(value('created_at')))}\\n"
+                f"Регистратор: {html.escape(str(value('registrator')))}")
 
     @dp.message(F.text=="🔄 Сброс устройства")
     async def begin_hwid_reset(m:Message,state:FSMContext):
