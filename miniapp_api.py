@@ -17,7 +17,7 @@ def validate_init_data(raw, token):
         return user if isinstance(user,dict) and user.get("id") else None
     except Exception: return None
 
-def create_app(db, token, fx):
+def create_app(db, token, fx, bot=None):
     @web.middleware
     async def cors(req, handler):
         if req.method == "OPTIONS":
@@ -99,6 +99,19 @@ def create_app(db, token, fx):
                 db.execute("UPDATE promos SET uses=uses-1 WHERE code=?",(discount["code"],))
                 db.execute("DELETE FROM discounts WHERE uid=?",(uid,))
             db.commit()
+            if bot is not None:
+                try:
+                    import html
+                    key_lines="\n".join(f"{i}. <code>{html.escape(str(key))}</code>" for i,key in enumerate(keys,1))
+                    charged=round(total/(fx if fresh["currency"]=="USD" else 1),2)
+                    currency=fresh["currency"]
+                    amount=f"{charged:.2f} ₽" if currency=="RUB" else f"${charged:.2f}"
+                    notice=(f"🎉 <b>Покупка через Mini App оформлена!</b>\n\n"
+                            f"🔥 ShadowCheat\n⏳ Срок: {days} дней\n🔢 Количество: {qty}\n"
+                            f"💳 Списано: <b>{amount}</b>\n\n🔑 <b>Ваши ключи:</b>\n{key_lines}")
+                    await bot.send_message(uid,notice)
+                except Exception as notify_error:
+                    print("MINIAPP BOT NOTIFICATION ERROR:",repr(notify_error),flush=True)
             return web.json_response({"ok":True,"days":days,"qty":qty,"charged":round(total/(fx if fresh["currency"]=="USD" else 1),2),"currency":fresh["currency"],"keys":keys})
         except ValueError as e:
             db.rollback(); raise web.HTTPConflict(text=str(e))
