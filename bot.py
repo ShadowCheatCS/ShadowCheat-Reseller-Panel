@@ -198,8 +198,14 @@ async def main():
         DB.execute("INSERT INTO issued(uid,keys) VALUES(?,?)",(uid,"\n".join(keys)))
         DB.commit(); await state.clear()
         text=f"🎉 <b>Покупка оформлена!</b>\n\n🔥 ShadowCheat\n⏳ Срок: {d} дней\n🔢 Количество: {q}\n💳 Списано: <b>{fmt(total,u['currency'])}</b>\n\n🔑 <b>Ваши ключи:</b>\n{lines}"
-        buttons=[[InlineKeyboardButton(text=f"📋 Копировать ключ {i}",copy_text=CopyTextButton(text=key))] for i,key in enumerate(keys,1)]
-        await m.answer(text,reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
+        all_keys="\\n".join(keys)
+        if len(all_keys)<=256:
+            buttons=[[InlineKeyboardButton(text="📋 Скопировать все ключи",copy_text=CopyTextButton(text=all_keys))]]
+            await m.answer(text,reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
+        else:
+            await m.answer(
+                text+"\\n\\n<i>Все ключи показаны выше. Telegram ограничивает текст кнопки копирования 256 символами, поэтому одна кнопка не может вместить их все.</i>"
+            )
 
     @dp.message(S.qty)
     async def buy(m:Message,state:FSMContext):
