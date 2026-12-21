@@ -46,14 +46,19 @@ def create_app(db, token, fx):
         return web.json_response({"id":row["uid"],"name":row["first_name"] or u.get("first_name",""),"username":row["username"] or u.get("username",""),"balance":round(row["balance"]/(fx if row["currency"]=="USD" else 1),2),"currency":row["currency"],"access":bool(row["access"])})
     async def catalog(req):
         u=auth(req)
-        if not u: raise web.HTTPUnauthorized()
-        row=db.execute("SELECT access FROM users WHERE uid=?",(int(u["id"]),)).fetchone()
-        if not row or not row["access"]: raise web.HTTPForbidden()
-        items=[]
-        for p in db.execute("SELECT days,rub FROM prices ORDER BY days"):
-            count=db.execute("SELECT COUNT(*) n FROM stock WHERE days=?",(p["days"],)).fetchone()["n"]
-            items.append({"days":p["days"],"price":round(p["rub"]/(fx if db.execute("SELECT currency FROM users WHERE uid=?",(int(u["id"]),)).fetchone()["currency"]=="USD" else 1),2),"stock":count})
-        return web.json_response({"items":items})
+        if not u: raise web.HTTPUnauthorized(text="Telegram authorization missing or expired")
+        user=db.execute("SELECT access,currency FROM users WHERE uid=?",(int(u["id"]),)).fetchone()
+        if not user or not user["access"]: raise web.HTTPForbidden(text="Access not granted")
+        try:
+            items=[]
+            divisor=fx if user["currency"]=="USD" else 1
+            for p in db.execute("SELECT days,rub FROM prices ORDER BY days").fetchall():
+                count=db.execute("SELECT COUNT(*) AS n FROM stock WHERE days=?",(p["days"],)).fetchone()["n"]
+                items.append({"days":int(p["days"]),"price":round(float(p["rub"])/divisor,2),"stock":int(count)})
+            return web.json_response({"items":items})
+        except Exception as e:
+            print("MINIAPP CATALOG ERROR:",repr(e),flush=True)
+            raise web.HTTPInternalServerError(text="Catalog error: "+str(e)[:300])
     async def history(req):
         u=auth(req)
         if not u: raise web.HTTPUnauthorized()
