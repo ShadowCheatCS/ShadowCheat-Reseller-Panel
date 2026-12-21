@@ -165,7 +165,7 @@ async def main():
 
     async def deliver_purchase(m:Message,state:FSMContext,q:int,uid:int=None):
         uid=uid or m.from_user.id
-        if not 1<=q<=100: return await m.answer("Количество должно быть от 1 до 500.")
+        if not 1<=q<=100: return await m.answer("Количество должно быть от 1 до 100.")
         d=(await state.get_data()).get("days")
         if not d: return await m.answer("Выберите срок покупки заново.")
         u=get_user(uid)
@@ -184,8 +184,8 @@ async def main():
         DB.execute("INSERT INTO purchases(uid,days,qty,total,created) VALUES(?,?,?,?,?)",(uid,d,q,total,datetime.utcnow().isoformat()))
         if discount:
             DB.execute("UPDATE promos SET uses=uses-1 WHERE code=?",(discount["code"],))
-            DB.execute("INSERT OR IGNORE INTO promo_used VALUES(?,?)",(discount["code"],m.from_user.id))
-            DB.execute("DELETE FROM discounts WHERE uid=?",(m.from_user.id,))
+            DB.execute("INSERT OR IGNORE INTO promo_used VALUES(?,?)",(discount["code"],uid))
+            DB.execute("DELETE FROM discounts WHERE uid=?",(uid,))
         DB.execute("INSERT INTO issued(uid,keys) VALUES(?,?)",(uid,"\n".join(keys)))
         DB.commit(); await state.clear()
         text=f"🎉 <b>Покупка оформлена!</b>\n\n🔥 ShadowCheat\n⏳ Срок: {d} дней\n🔢 Количество: {q}\n💳 Списано: <b>{fmt(total,u['currency'])}</b>\n\n🔑 <b>Ваши ключи:</b>\n{lines}"
