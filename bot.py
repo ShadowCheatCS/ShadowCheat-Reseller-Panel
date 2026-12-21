@@ -1,4 +1,4 @@
-import asyncio, os, sqlite3, secrets, string
+import asyncio, os, sqlite3, secrets, string, html
 from datetime import datetime
 from dotenv import load_dotenv
 from aiogram import Bot, Dispatcher, F
@@ -19,7 +19,7 @@ DEFAULT = {1: 50, 7: 200, 14: 350, 30: 500, 60: 900}
 
 def init():
     DB.executescript("""
-    CREATE TABLE IF NOT EXISTS users(uid INTEGER PRIMARY KEY, username TEXT, access INTEGER DEFAULT 0, role TEXT DEFAULT 'user', rights TEXT DEFAULT '', balance REAL DEFAULT 0, currency TEXT DEFAULT 'RUB');
+    CREATE TABLE IF NOT EXISTS users(uid INTEGER PRIMARY KEY, username TEXT, access INTEGER DEFAULT 0, role TEXT DEFAULT 'user', rights TEXT DEFAULT '', balance REAL DEFAULT 0, currency TEXT DEFAULT 'USD');
     CREATE TABLE IF NOT EXISTS prices(days INTEGER PRIMARY KEY, rub REAL NOT NULL);
     CREATE TABLE IF NOT EXISTS stock(id INTEGER PRIMARY KEY AUTOINCREMENT, days INTEGER, key TEXT UNIQUE, added_by INTEGER);
     CREATE TABLE IF NOT EXISTS promos(code TEXT PRIMARY KEY, kind TEXT, amount REAL, uses INTEGER);
@@ -29,6 +29,7 @@ def init():
     CREATE TABLE IF NOT EXISTS issued(id INTEGER PRIMARY KEY AUTOINCREMENT, uid INTEGER, keys TEXT);
     """)
     for d,p in DEFAULT.items(): DB.execute("INSERT OR IGNORE INTO prices VALUES(?,?)",(d,p))
+    DB.execute("UPDATE users SET currency='USD' WHERE currency='RUB'")
     for uid in OWNERS:
         DB.execute("INSERT INTO users(uid,access,role,rights) VALUES(?,1,'owner','all') ON CONFLICT(uid) DO UPDATE SET access=1,role='owner',rights='all'",(uid,))
     DB.commit()
@@ -67,13 +68,13 @@ def resolve_user(identifier):
         return DB.execute("SELECT * FROM users WHERE uid=?",(int(value),)).fetchone()
     if not value: return None
     return DB.execute("SELECT * FROM users WHERE lower(username)=lower(?)",(value,)).fetchone()
-async def notify_owners(bot, text):
+async def notify_owners(bot, text, reply_markup=None):
     for owner_id in OWNERS:
-        try: await bot.send_message(owner_id,text)
+        try: await bot.send_message(owner_id,text,reply_markup=reply_markup)
         except Exception: pass
 
 class S(StatesGroup):
-    qty=State(); promo=State(); broadcast=State(); price=State(); access=State(); balance=State(); createpromo=State(); stock=State(); admin=State(); rights=State()
+    qty=State(); custom_qty=State(); promo=State(); broadcast=State(); price=State(); access=State(); balance=State(); createpromo=State(); stock=State(); admin=State(); rights=State()
 
 async def main():
     if not TOKEN: raise RuntimeError("Заполните BOT_TOKEN в .env")
@@ -85,12 +86,14 @@ async def main():
     async def start(m:Message):
         existing=DB.execute("SELECT uid FROM users WHERE uid=?",(m.from_user.id,)).fetchone()
         u=get_user(m.from_user.id,m.from_user.username)
-        if not existing:
-            await notify_owners(bot,
-                "🆕 <b>Новый пользователь ShadowCheat</b>\n"
-                f"👤 @{m.from_user.username or 'без username'}\n"
-                f"🆔 <code>{m.from_user.id}</code>\n"
-                f"🔐 Доступ: {'есть' if u['access'] else 'не выдан'}")
+        notice=("🆕 <b>Новый пользователь запустил ShadowCheat</b>" if not existing else "👋 <b>Пользователь открыл ShadowCheat</b>")
+        notice += f"\n👤 @{m.from_user.username or 'без username'}\n🆔 <code>{m.from_user.id}</code>\n🔐 Доступ: {'есть' if u['access'] else 'не выдан'}"
+        owner_markup=None
+        if not u["access"]:
+            owner_markup=InlineKeyboardMarkup(inline_keyboard=[[
+                InlineKeyboardButton(text="✅ Выдать доступ",callback_data=f"ownergrant:{m.from_user.id}")
+            ]])
+        await notify_owners(bot,notice,owner_markup)
         if not u["access"]:
             await notify_owners(bot,
                 "🚫 <b>Попытка входа без доступа</b>\n"
@@ -101,6 +104,17 @@ async def main():
             await m.answer("✨ <b>Добро пожаловать в ShadowCheat!</b>\n\nВыберите нужный раздел в меню ниже 👇",
                            reply_markup=bottom_menu(m.from_user.id))
             await m.answer("🏠 <b>Главное меню</b>",reply_markup=menu(m.from_user.id))
+
+    @dp.callback_query(F.data.startswith("ownergrant:"))
+    async def owner_grant(c:CallbackQuery):
+        if c.from_user.id not in OWNERS: return await c.answer("Только владелец может выдавать доступ.",show_alert=True)
+        uid=int(c.data.split(":")[1])
+        if not DB.execute("SELECT uid FROM users WHERE uid=?",(uid,)).fetchone(): return await c.answer("Пользователь не найден.",show_alert=True)
+        DB.execute("UPDATE users SET access=1 WHERE uid=?",(uid,)); DB.commit()
+        try: await bot.send_message(uid,"🎉 <b>Вам открыт доступ к ShadowCheat!</b>",reply_markup=bottom_menu(uid))
+        except Exception: pass
+        await c.message.edit_reply_markup(reply_markup=None)
+        await c.answer("Доступ выдан.")
 
     @dp.message(F.text.in_({"🛍️ Категории","👤 Профиль","⚙️ Настройки","🛠️ Админ-панель"}))
     async def bottom_navigation(m:Message):
@@ -143,22 +157,27 @@ async def main():
     @dp.callback_query(F.data.startswith("p:"))
     async def choose(c:CallbackQuery,state:FSMContext):
         d=int(c.data.split(":")[1]); p=DB.execute("SELECT rub FROM prices WHERE days=?",(d,)).fetchone()
+        u=get_user(c.from_user.id)
         await state.update_data(days=d); await state.set_state(S.qty)
-        await c.message.answer(f"🔥 <b>ShadowCheat • {d} дней</b>\n💵 Цена за ключ: <b>{fmt(p['rub'],get_user(c.from_user.id)['currency'])}</b>\n\n🔢 Введите количество ключей:")
+        await c.message.answer(f"🔥 <b>ShadowCheat • {d} дней</b>\n💵 Цена за ключ: <b>{fmt(p['rub'],u['currency'])}</b>\n💰 Баланс: <b>{fmt(u['balance'],u['currency'])}</b>\n\nВыберите количество:",
+          reply_markup=kb([("🔑 1 ключ","qty:1"),("🔑 5 ключей","qty:5"),("🔑 10 ключей","qty:10"),("💰 На весь баланс","qty:max"),("✏️ Другое количество","qty:custom")]))
         await c.answer()
 
-    @dp.message(S.qty)
-    async def buy(m:Message,state:FSMContext):
-        try: q=int(m.text)
-        except: return await m.answer("Введите целое число.")
-        if not 1<=q<=500: return await m.answer("Количество: от 1 до 500.")
-        d=(await state.get_data())["days"]; u=get_user(m.from_user.id)
-        p=DB.execute("SELECT rub FROM prices WHERE days=?",(d,)).fetchone()["rub"]
+    async def deliver_purchase(m:Message,state:FSMContext,q:int):
+        if not 1<=q<=500: return await m.answer("Количество должно быть от 1 до 500.")
+        d=(await state.get_data()).get("days")
+        if not d: return await m.answer("Выберите срок покупки заново.")
+        u=get_user(m.from_user.id)
+        p=DB.execute("SELECT rub FROM prices WHERE days=?",(d,)).fetchone()
         discount=DB.execute("SELECT * FROM discounts WHERE uid=?",(m.from_user.id,)).fetchone()
-        total=p*q*(1-discount["percent"]/100) if discount else p*q
+        unit=p["rub"]*(1-discount["percent"]/100) if discount else p["rub"]
+        total=unit*q
         stock=DB.execute("SELECT id,key FROM stock WHERE days=? ORDER BY id LIMIT ?",(d,q)).fetchall()
         if len(stock)<q: return await m.answer(f"Недостаточно ключей. В наличии: {len(stock)}.")
-        if u["balance"]<total: return await m.answer(f"Недостаточно средств. Требуется {fmt(total,u['currency'])}; баланс {fmt(u['balance'],u['currency'])}.")
+        if u["balance"]<total: return await m.answer(f"Недостаточно средств. Нужно {fmt(total,u['currency'])}; баланс {fmt(u['balance'],u['currency'])}.")
+        keys=[x["key"] for x in stock]
+        lines="\n".join(f"{i}. <code>{html.escape(key)}</code>" for i,key in enumerate(keys,1))
+        if len(lines)>3700: return await m.answer("Ключи слишком длинные для одного сообщения. Уменьшите количество.")
         DB.execute("DELETE FROM stock WHERE id IN (%s)" % ",".join("?"*q),[x["id"] for x in stock])
         DB.execute("UPDATE users SET balance=balance-? WHERE uid=?",(total,m.from_user.id))
         DB.execute("INSERT INTO purchases(uid,days,qty,total,created) VALUES(?,?,?,?,?)",(m.from_user.id,d,q,total,datetime.utcnow().isoformat()))
@@ -166,19 +185,45 @@ async def main():
             DB.execute("UPDATE promos SET uses=uses-1 WHERE code=?",(discount["code"],))
             DB.execute("INSERT OR IGNORE INTO promo_used VALUES(?,?)",(discount["code"],m.from_user.id))
             DB.execute("DELETE FROM discounts WHERE uid=?",(m.from_user.id,))
-        keys="\n".join(x["key"] for x in stock)
-        DB.execute("INSERT INTO issued(uid,keys) VALUES(?,?)",(m.from_user.id,keys)); DB.commit(); await state.clear()
-        await m.answer(f"🎉 <b>Покупка успешно оформлена!</b>\n\n🔥 Товар: ShadowCheat\n⏳ Срок: {d} дней\n🔢 Количество: {q}\n💳 Списано: <b>{fmt(total,u['currency'])}</b>\n\n🔑 <b>Ваши ключи:</b>")
-        for i, item in enumerate(stock,1):
-            await m.answer(f"🔐 <b>Ключ {i}/{q}</b>\n<code>{item['key']}</code>")
-        if len(keys) <= 256:
-            copy_rows=[[InlineKeyboardButton(text="📋 Скопировать все ключи",copy_text=CopyTextButton(text=keys))]]
-            note="📋 Нажмите кнопку — все ключи скопируются в буфер обмена."
-        else:
-            copy_rows=[[InlineKeyboardButton(text=f"📋 Ключ {i}",copy_text=CopyTextButton(text=item))] for i,item in enumerate([x["key"] for x in stock],1)]
-            note="ℹ️ Telegram ограничивает текст одной кнопки копирования 256 символами. Для этого заказа доступны отдельные кнопки копирования каждого ключа."
-        copy_rows.append([InlineKeyboardButton(text="🏠 Вернуться в меню",callback_data="menu")])
-        await m.answer(note,reply_markup=InlineKeyboardMarkup(inline_keyboard=copy_rows))
+        DB.execute("INSERT INTO issued(uid,keys) VALUES(?,?)",(m.from_user.id,"\n".join(keys)))
+        DB.commit(); await state.clear()
+        text=f"🎉 <b>Покупка оформлена!</b>\n\n🔥 ShadowCheat\n⏳ Срок: {d} дней\n🔢 Количество: {q}\n💳 Списано: <b>{fmt(total,u['currency'])}</b>\n\n🔑 <b>Ваши ключи:</b>\n{lines}"
+        buttons=[[InlineKeyboardButton(text=f"📋 Копировать ключ {i}",copy_text=CopyTextButton(text=key))] for i,key in enumerate(keys,1)]
+        await m.answer(text,reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
+
+    @dp.message(S.qty)
+    async def buy(m:Message,state:FSMContext):
+        try: q=int(m.text)
+        except (ValueError,TypeError): return await m.answer("Выберите кнопку или введите количество числом.")
+        await deliver_purchase(m,state,q)
+
+    @dp.callback_query(F.data.startswith("qty:"))
+    async def quantity_choice(c:CallbackQuery,state:FSMContext):
+        if not get_user(c.from_user.id)["access"]: return await c.answer("Доступ запрещён.",show_alert=True)
+        value=c.data.split(":",1)[1]
+        data=await state.get_data(); d=data.get("days")
+        if not d: return await c.answer("Сначала выберите период.",show_alert=True)
+        if value=="custom":
+            await state.set_state(S.custom_qty)
+            await c.message.answer("✏️ Введите количество ключей:")
+            return await c.answer()
+        if value=="max":
+            u=get_user(c.from_user.id)
+            p=DB.execute("SELECT rub FROM prices WHERE days=?",(d,)).fetchone()
+            disc=DB.execute("SELECT percent FROM discounts WHERE uid=?",(c.from_user.id,)).fetchone()
+            unit=p["rub"]*(1-disc["percent"]/100) if disc else p["rub"]
+            available=DB.execute("SELECT COUNT(*) n FROM stock WHERE days=?",(d,)).fetchone()["n"]
+            q=min(available,int(u["balance"]//unit)) if unit>0 else 0
+            if q<1: return await c.answer("Недостаточно баланса или ключей на складе.",show_alert=True)
+        else: q=int(value)
+        await c.answer()
+        await deliver_purchase(c.message,state,q)
+
+    @dp.message(S.custom_qty)
+    async def custom_quantity(m:Message,state:FSMContext):
+        try: q=int(m.text)
+        except (ValueError,TypeError): return await m.answer("Введите количество целым числом.")
+        await deliver_purchase(m,state,q)
 
     @dp.callback_query(F.data=="copy")
     async def copy(c:CallbackQuery):
@@ -246,7 +291,7 @@ async def main():
           "broadcast":"Отправьте текст рассылки.",
           "price":"Период и цена в рублях через пробел. Пример: 30 550",
           "access":"Укажите @username или Telegram ID и действие grant/revoke. Пример: @username grant",
-          "balance":"Укажите @username или Telegram ID и сумму в рублях. Пример: @username 500",
+          "balance":"Укажите @username или Telegram ID и сумму в долларах. Пример: @username 10 (курс 1 USD = 85 RUB).",
           "promo":"balance сумма число_активаций [код] ИЛИ discount процент число_активаций [код]",
           "stock":"Первая строка — период (1/7/14/30/60), далее ключи по одному на строку.",
           "admin":"Укажите @username или Telegram ID пользователя для выдачи роли администратора.",
@@ -295,10 +340,10 @@ async def main():
         try:
             identifier,amount=m.text.split(); target=resolve_user(identifier); amount=float(amount)
             if not target: raise ValueError()
-            uid=target["uid"]
-            DB.execute("UPDATE users SET balance=balance+? WHERE uid=?",(amount,uid)); DB.commit()
-            await m.answer(f"✅ Баланс @{target['username'] or uid} изменён на {amount:g} ₽.")
-            try: await bot.send_message(uid,f"💰 Баланс панели изменён на <b>{amount:g} ₽</b>.")
+            uid=target["uid"]; rub_amount=amount*FX
+            DB.execute("UPDATE users SET balance=balance+? WHERE uid=?",(rub_amount,uid)); DB.commit()
+            await m.answer(f"✅ Баланс @{target['username'] or uid} изменён на {amount:.2f} USD (эквивалент {rub_amount:.2f} ₽).")
+            try: await bot.send_message(uid,f"💰 Баланс панели изменён на {amount:.2f} USD.")
             except Exception: pass
         except: await m.answer("Пользователь не найден или неверный формат. Пример: @username 500. Пользователь должен запустить бота.")
         await state.clear()
