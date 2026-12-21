@@ -170,7 +170,7 @@ async def main():
                     else:
                         label = str(device)
                     device_lines.append(f"{i}. {html.escape(str(label))}")
-                devices_text = "\\n".join(device_lines)
+                devices_text = "\n".join(device_lines)
             else:
                 devices_text = "Нет привязанных устройств"
         else:
@@ -192,17 +192,17 @@ async def main():
         unlimited = obj.get("unlimited_devices") is True
         device_limit = "Без ограничений" if unlimited else str(max_devices)
 
-        return ("🔑 <b>Информация о ключе</b>\\n\\n"
-                f"Ключ: <code>{html.escape(key)}</code>\\n"
-                f"Игра/ПО: {html.escape(str(game))}\\n"
-                f"Тип ключа: {html.escape(str(value('key_type')))}\\n"
-                f"Статус: <b>{html.escape(status_text)}</b>\\n"
-                f"Срок действия: {html.escape(str(duration))}\\n"
-                f"Дата окончания: {html.escape(str(expiry))}\\n"
-                f"Устройства: {html.escape(str(value('devices_used', 0)))}/{html.escape(device_limit)}\\n"
-                f"Привязанные устройства:\\n{devices_text}\\n"
-                f"Сбросов HWID: {html.escape(resets_text)}\\n"
-                f"Создан: {html.escape(str(value('created_at')))}\\n"
+        return ("🔑 <b>Информация о ключе</b>\n\n"
+                f"Ключ: <code>{html.escape(key)}</code>\n"
+                f"Игра/ПО: {html.escape(str(game))}\n"
+                f"Тип ключа: {html.escape(str(value('key_type')))}\n"
+                f"Статус: <b>{html.escape(status_text)}</b>\n"
+                f"Срок действия: {html.escape(str(duration))}\n"
+                f"Дата окончания: {html.escape(str(expiry))}\n"
+                f"Устройства: {html.escape(str(value('devices_used', 0)))}/{html.escape(device_limit)}\n"
+                f"Привязанные устройства:\n{devices_text}\n"
+                f"Сбросов HWID: {html.escape(resets_text)}\n"
+                f"Создан: {html.escape(str(value('created_at')))}\n"
                 f"Регистратор: {html.escape(str(value('registrator')))}")
 
     @dp.message(F.text=="🔄 Сброс устройства")
