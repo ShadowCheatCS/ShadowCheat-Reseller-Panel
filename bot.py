@@ -8,6 +8,8 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.context import FSMContext
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
+from aiohttp import web
+from miniapp_api import create_app
 
 load_dotenv()
 TOKEN = os.getenv("BOT_TOKEN", "").strip()
@@ -458,6 +460,10 @@ async def main():
         except: await m.answer("Формат: @username broadcast,price,stock. Пользователь должен запустить бота.")
         await state.clear()
 
+    runner=web.AppRunner(create_app(DB,TOKEN,FX))
+    await runner.setup()
+    site=web.TCPSite(runner,'0.0.0.0',int(os.getenv('PORT','8080')))
+    await site.start()
     await dp.start_polling(bot)
 
 if __name__=="__main__":
