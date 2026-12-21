@@ -561,7 +561,7 @@ async def main():
         except: await m.answer("Формат: @username broadcast,price,stock. Пользователь должен запустить бота.")
         await state.clear()
 
-    runner=web.AppRunner(create_app(DB,TOKEN,FX))
+    runner=web.AppRunner(create_app(DB,TOKEN,FX,bot))
     await runner.setup()
     site=web.TCPSite(runner,'0.0.0.0',int(os.getenv('PORT','8080')))
     await site.start()
