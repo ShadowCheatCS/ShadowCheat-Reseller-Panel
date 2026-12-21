@@ -168,8 +168,24 @@ async def main():
         d=int(c.data.split(":")[1]); p=DB.execute("SELECT rub FROM prices WHERE days=?",(d,)).fetchone()
         u=get_user(c.from_user.id)
         await state.update_data(days=d); await state.set_state(S.qty)
-        await c.message.answer(f"🔥 <b>ShadowCheat • {d} дней</b>\n💵 Цена за ключ: <b>{fmt(p['rub'],u['currency'])}</b>\n💰 Баланс: <b>{fmt(u['balance'],u['currency'])}</b>\n\nВыберите количество:",
-          reply_markup=kb([("🔑 1 ключ","qty:1"),("🔑 5 ключей","qty:5"),("🔑 10 ключей","qty:10"),("💰 На весь баланс","qty:max"),("✏️ Другое количество","qty:custom")]))
+        discount=DB.execute("SELECT percent FROM discounts WHERE uid=?",(c.from_user.id,)).fetchone()
+        unit=p["rub"]*(1-discount["percent"]/100) if discount else p["rub"]
+        available=DB.execute("SELECT COUNT(*) n FROM stock WHERE days=?",(d,)).fetchone()["n"]
+        affordable=int(u["balance"]//unit) if unit>0 else 0
+        maximum=min(available,affordable,100)
+        choices=[]
+        for amount,label in ((1,"🔑 1 ключ"),(5,"🔑 5 ключей"),(10,"🔑 10 ключей")):
+            if amount<=maximum: choices.append((label,f"qty:{amount}"))
+        if maximum>=1:
+            choices.extend([("💰 На весь баланс","qty:max"),("✏️ Другое количество","qty:custom")])
+            message=f"🔥 <b>ShadowCheat • {d} дней</b>\n💵 Цена за ключ: <b>{fmt(unit,u['currency'])}</b>\n💰 Ваш баланс: <b>{fmt(u['balance'],u['currency'])}</b>\n📦 Доступно ключей: <b>{available}</b>\n\nВыберите количество:"
+        else:
+            reasons=[]
+            if available<1: reasons.append("На складе пока нет ключей этого срока.")
+            if affordable<1: reasons.append(f"Недостаточно баланса даже на один ключ. Нужно {fmt(unit,u['currency'])}, у вас {fmt(u['balance'],u['currency'])}.")
+            message=f"🔥 <b>ShadowCheat • {d} дней</b>\n\n"+"\n".join(reasons)+"\n\nПополните баланс или выберите другой срок."
+        choices.append(("⬅️ Назад к тарифам","product"))
+        await c.message.answer(message,reply_markup=kb(choices))
         await c.answer()
 
     async def deliver_purchase(m:Message,state:FSMContext,q:int,uid:int=None):
@@ -220,8 +236,15 @@ async def main():
         data=await state.get_data(); d=data.get("days")
         if not d: return await c.answer("Сначала выберите период.",show_alert=True)
         if value=="custom":
+            u=get_user(c.from_user.id,c.from_user.username,c.from_user.first_name)
+            p=DB.execute("SELECT rub FROM prices WHERE days=?",(d,)).fetchone()
+            disc=DB.execute("SELECT percent FROM discounts WHERE uid=?",(c.from_user.id,)).fetchone()
+            unit=p["rub"]*(1-disc["percent"]/100) if disc else p["rub"]
+            available=DB.execute("SELECT COUNT(*) n FROM stock WHERE days=?",(d,)).fetchone()["n"]
+            maximum=min(available,int(u["balance"]//unit) if unit>0 else 0,100)
+            if maximum<1: return await c.answer("Недостаточно баланса или ключей.",show_alert=True)
             await state.set_state(S.custom_qty)
-            await c.message.answer("✏️ Введите количество ключей:")
+            await c.message.answer(f"✏️ Введите количество от 1 до {maximum}:")
             return await c.answer()
         if value=="max":
             u=get_user(c.from_user.id)
