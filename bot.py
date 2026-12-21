@@ -60,7 +60,7 @@ def bottom_menu(uid):
     if get_user(uid)["role"] in ("admin","owner"): rows.append([KeyboardButton(text="🛠️ Админ-панель")])
     return ReplyKeyboardMarkup(keyboard=rows,resize_keyboard=True,is_persistent=True)
 def admin_kb():
-    return kb([("📣 Рассылка","a:broadcast"),("💸 Изменить цены","a:price"),("🔐 Доступ пользователю","a:access"),("💰 Изменить баланс","a:balance"),("🎟️ Создать промокод","a:promo"),("📦 Загрузить ключи","a:stock"),("👑 Выдать администратора","a:admin"),("🧩 Настроить права","a:rights"),("📊 Статистика продаж","stats"),("🏠 В меню","menu")])
+    return kb([("📣 Рассылка","a:broadcast"),("💸 Изменить цены","a:price"),("🔐 Доступ пользователю","a:access"),("💰 Выдать баланс","a:balance"),("🎟️ Создать промокод","a:promo"),("📦 Загрузить ключи","a:stock"),("👑 Выдать администратора","a:admin"),("🧩 Настроить права","a:rights"),("📊 Статистика продаж","stats"),("🏠 В меню","menu")])
 def resolve_user(identifier):
     value=(identifier or "").strip()
     if value.startswith("@"): value=value[1:]
@@ -295,7 +295,7 @@ async def main():
           "broadcast":"Отправьте текст рассылки.",
           "price":"Период и цена в рублях через пробел. Пример: 30 550",
           "access":"Укажите @username или Telegram ID и действие grant/revoke. Пример: @username grant",
-          "balance":"Укажите @username или Telegram ID и сумму в долларах. Пример: @username 10 (курс 1 USD = 85 RUB).",
+          "balance":"Укажите @username или Telegram ID и сумму для начисления в долларах. Например: @username 20. Сумма прибавится к текущему балансу.",
           "promo":"balance сумма число_активаций [код] ИЛИ discount процент число_активаций [код]",
           "stock":"Первая строка — период (1/7/14/30/60), далее ключи по одному на строку.",
           "admin":"Укажите @username или Telegram ID пользователя для выдачи роли администратора.",
@@ -343,13 +343,14 @@ async def main():
         if not allowed(m.from_user.id,"balance"): return
         try:
             identifier,amount=m.text.split(); target=resolve_user(identifier); amount=float(amount)
-            if not target: raise ValueError()
+            if not target or amount<=0: raise ValueError()
             uid=target["uid"]; rub_amount=amount*FX
+            old_balance=float(target["balance"]); new_balance=old_balance+rub_amount
             DB.execute("UPDATE users SET balance=balance+? WHERE uid=?",(rub_amount,uid)); DB.commit()
-            await m.answer(f"✅ Баланс @{target['username'] or uid} изменён на {amount:.2f} USD (эквивалент {rub_amount:.2f} ₽).")
-            try: await bot.send_message(uid,f"💰 Баланс панели изменён на {amount:.2f} USD.")
+            await m.answer(f"✅ Начислено @{target['username'] or uid}: +${amount:.2f}.\\nБыло: ${old_balance/FX:.2f}\\nСтало: ${new_balance/FX:.2f}.")
+            try: await bot.send_message(uid,f"💰 Вам начислено ${amount:.2f}. Текущий баланс: ${new_balance/FX:.2f}.")
             except Exception: pass
-        except: await m.answer("Пользователь не найден или неверный формат. Пример: @username 10 (USD). Пользователь должен запустить бота.")
+        except: await m.answer("Пользователь не найден или неверный формат. Пример: @username 20. Сумма прибавится к текущему балансу. Пользователь должен запустить бота.")
         await state.clear()
 
     @dp.message(S.createpromo)
