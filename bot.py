@@ -370,7 +370,7 @@ async def main():
             uid=target["uid"]; rub_amount=amount*FX
             old_balance=float(target["balance"]); new_balance=old_balance+rub_amount
             DB.execute("UPDATE users SET balance=balance+? WHERE uid=?",(rub_amount,uid)); DB.commit()
-            await m.answer(f"✅ Начислено @{target['username'] or uid}: +${amount:.2f}.\\nБыло: ${old_balance/FX:.2f}\\nСтало: ${new_balance/FX:.2f}.")
+            await m.answer(f"✅ Начислено @{target['username'] or uid}: +${amount:.2f}.\nБыло: ${old_balance/FX:.2f}\nСтало: ${new_balance/FX:.2f}.")
             try: await bot.send_message(uid,f"💰 Вам начислено ${amount:.2f}. Текущий баланс: ${new_balance/FX:.2f}.")
             except Exception: pass
         except: await m.answer("Пользователь не найден или неверный формат. Пример: @username 20. Сумма прибавится к текущему балансу. Пользователь должен запустить бота.")
