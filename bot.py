@@ -3,7 +3,7 @@ from datetime import datetime
 from dotenv import load_dotenv
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import CommandStart
-from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton, ReplyKeyboardMarkup, KeyboardButton, CopyTextButton, WebAppInfo
+from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton, ReplyKeyboardMarkup, ReplyKeyboardRemove, KeyboardButton, CopyTextButton, WebAppInfo
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.context import FSMContext
 from aiogram.client.default import DefaultBotProperties
@@ -114,9 +114,9 @@ async def main():
         if not u["access"]:
             await m.answer("⛔ <b>Доступ пока не открыт</b>\n\nОжидайте, пока владелец панели выдаст вам разрешение.")
         else:
-            await m.answer("✨ <b>Добро пожаловать в ShadowCheat!</b>\n\nВыберите нужный раздел в меню ниже 👇",
-                           reply_markup=bottom_menu(m.from_user.id))
-            await m.answer("🏠 <b>Главное меню</b>",reply_markup=menu(m.from_user.id))
+            await m.answer(" ",reply_markup=ReplyKeyboardRemove())
+            await m.answer("✨ <b>Добро пожаловать в ShadowCheat!</b>\n\nВыберите нужный раздел 👇",
+                           reply_markup=menu(m.from_user.id))
 
     @dp.callback_query(F.data.startswith("ownergrant:"))
     async def owner_grant(c:CallbackQuery):
