@@ -162,7 +162,6 @@ async def main():
     async def begin_hwid_reset(m:Message,state:FSMContext):
         u=get_user(m.from_user.id,m.from_user.username,m.from_user.first_name)
         if not u["access"]: return await m.answer("⛔ Доступ не выдан.")
-        if u["role"] not in ("admin","owner"): return await m.answer("⛔ Сброс ключей всей панели доступен только администраторам.")
         await state.set_state(S.hwid_key)
         await m.answer("🔑 Введите любой ключ из ModKey. Доступны ключи всего подключённого ПО, не только купленные через магазин:")
 
@@ -172,9 +171,9 @@ async def main():
         if not key or len(key)>200 or any(ch.isspace() for ch in key):
             return await m.answer("Некорректный формат ключа. Отправьте ключ одной строкой.")
         u=get_user(m.from_user.id,m.from_user.username,m.from_user.first_name)
-        if u["role"] not in ("admin","owner"):
+        if not u["access"]:
             await state.clear()
-            return await m.answer("⛔ Недостаточно прав для проверки ключей всей панели.")
+            return await m.answer("⛔ Доступ не выдан.")
         data,error=await modkey_action("get-key",key)
         if error:
             await state.clear()
@@ -194,8 +193,8 @@ async def main():
     @dp.callback_query(F.data=="hwid:confirm")
     async def confirm_hwid_reset(c:CallbackQuery):
         u=get_user(c.from_user.id,c.from_user.username,c.from_user.first_name)
-        if not u["access"] or u["role"] not in ("admin","owner"):
-            return await c.answer("Сброс ключей всей панели доступен только администраторам.",show_alert=True)
+        if not u["access"]:
+            return await c.answer("Доступ не выдан.",show_alert=True)
         text=c.message.text or ""
         import re
         match=re.search(r"Ключ: <code>(.*?)</code>",text)
