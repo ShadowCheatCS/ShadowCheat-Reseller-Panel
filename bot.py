@@ -121,15 +121,15 @@ async def main():
 
     @dp.message(F.text.in_({"🛍️ Категории","👤 Профиль","⚙️ Настройки","🛠️ Админ-панель"}))
     async def bottom_navigation(m:Message):
-        if not get_user(m.from_user.id)["access"]:
+        if not get_user(m.from_user.id,m.from_user.username,m.from_user.first_name)["access"]:
             return await m.answer("⛔ Доступ не выдан.")
         routes={"🛍️ Категории":"cats","👤 Профиль":"profile","⚙️ Настройки":"settings","🛠️ Админ-панель":"admin"}
         action=routes[m.text]
-        if action=="admin" and get_user(m.from_user.id)["role"] not in ("admin","owner"):
+        if action=="admin" and get_user(m.from_user.id,m.from_user.username,m.from_user.first_name)["role"] not in ("admin","owner"):
             return await m.answer("⛔ Нет доступа к админ-панели.")
         if action=="cats": await m.answer("🛍️ <b>Категории</b>",reply_markup=kb([("🔥 ShadowCheat","product")]))
         elif action=="profile":
-            u=get_user(m.from_user.id,m.from_user.username)
+            u=get_user(m.from_user.id,m.from_user.username,m.from_user.first_name)
             await m.answer(f"👤 <b>Твой профиль</b>\n\n🪪 @{u['username'] or 'не указан'}\n🆔 <code>{u['uid']}</code>\n💰 Баланс: <b>{fmt(u['balance'],u['currency'])}</b>",
                            reply_markup=kb([("🎟️ Ввести промокод","enterpromo")]))
         elif action=="settings":
@@ -140,7 +140,7 @@ async def main():
 
     @dp.callback_query(F.data=="menu")
     async def go_menu(c:CallbackQuery):
-        if not get_user(c.from_user.id)["access"]: return await c.answer("Доступ запрещён",show_alert=True)
+        if not get_user(c.from_user.id,c.from_user.username,c.from_user.first_name)["access"]: return await c.answer("Доступ запрещён",show_alert=True)
         await c.message.answer("🏠 <b>Главное меню ShadowCheat</b>",reply_markup=bottom_menu(c.from_user.id))
         await c.message.answer("Выберите раздел 👇",reply_markup=menu(c.from_user.id)); await c.answer()
 
@@ -150,7 +150,7 @@ async def main():
 
     @dp.callback_query(F.data=="product")
     async def product(c:CallbackQuery):
-        u=get_user(c.from_user.id); rows=[]
+        u=get_user(c.from_user.id,c.from_user.username,c.from_user.first_name); rows=[]
         for p in DB.execute("SELECT * FROM prices ORDER BY days"):
             n=DB.execute("SELECT COUNT(*) n FROM stock WHERE days=?",(p["days"],)).fetchone()["n"]
             rows.append((f'{p["days"]} дней — {fmt(p["rub"],u["currency"])} (остаток {n})',f'p:{p["days"]}'))
@@ -203,7 +203,7 @@ async def main():
 
     @dp.callback_query(F.data.startswith("qty:"))
     async def quantity_choice(c:CallbackQuery,state:FSMContext):
-        if not get_user(c.from_user.id)["access"]: return await c.answer("Доступ запрещён.",show_alert=True)
+        if not get_user(c.from_user.id,c.from_user.username,c.from_user.first_name)["access"]: return await c.answer("Доступ запрещён.",show_alert=True)
         value=c.data.split(":",1)[1]
         data=await state.get_data(); d=data.get("days")
         if not d: return await c.answer("Сначала выберите период.",show_alert=True)
