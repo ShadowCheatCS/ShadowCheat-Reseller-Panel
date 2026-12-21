@@ -39,9 +39,13 @@ def init():
 def get_user(uid, username=None, first_name=None):
     u=DB.execute("SELECT * FROM users WHERE uid=?",(uid,)).fetchone()
     if not u:
-        DB.execute("INSERT INTO users(uid,username,first_name) VALUES(?,?,?)",(uid,username,first_name)); DB.commit()
+        DB.execute("INSERT INTO users(uid,username,first_name) VALUES(?,?,?)",(uid,username,first_name))
     else:
-        DB.execute("UPDATE users SET username=?,first_name=COALESCE(?,first_name) WHERE uid=?",(username,first_name,uid)); DB.commit()
+        DB.execute(
+            "UPDATE users SET username=COALESCE(?,username), first_name=COALESCE(?,first_name) WHERE uid=?",
+            (username,first_name,uid)
+        )
+    DB.commit()
     return DB.execute("SELECT * FROM users WHERE uid=?",(uid,)).fetchone()
 
 def allowed(uid, right):
