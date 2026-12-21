@@ -95,10 +95,6 @@ async def main():
             ]])
         await notify_owners(bot,notice,owner_markup)
         if not u["access"]:
-            await notify_owners(bot,
-                "🚫 <b>Попытка входа без доступа</b>\n"
-                f"👤 @{m.from_user.username or 'без username'}\n"
-                f"🆔 <code>{m.from_user.id}</code>")
             await m.answer("⛔ <b>Доступ пока не открыт</b>\n\nОжидайте, пока владелец панели выдаст вам разрешение.")
         else:
             await m.answer("✨ <b>Добро пожаловать в ShadowCheat!</b>\n\nВыберите нужный раздел в меню ниже 👇",
@@ -346,7 +342,7 @@ async def main():
             await m.answer(f"✅ Баланс @{target['username'] or uid} изменён на {amount:.2f} USD (эквивалент {rub_amount:.2f} ₽).")
             try: await bot.send_message(uid,f"💰 Баланс панели изменён на {amount:.2f} USD.")
             except Exception: pass
-        except: await m.answer("Пользователь не найден или неверный формат. Пример: @username 500. Пользователь должен запустить бота.")
+        except: await m.answer("Пользователь не найден или неверный формат. Пример: @username 10 (USD). Пользователь должен запустить бота.")
         await state.clear()
 
     @dp.message(S.createpromo)
