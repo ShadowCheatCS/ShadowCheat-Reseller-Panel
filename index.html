@@ -36,6 +36,17 @@ function show(id,el){document.querySelectorAll('.view').forEach(x=>x.classList.t
 function money(v,c){return c==='RUB'?v.toFixed(2)+' ₽':'$'+v.toFixed(2)}
 async function api(path,body){if(!readTelegramData())throw Error('Telegram не передал данные Mini App. Закройте магазин и откройте его кнопкой в меню бота ещё раз.');const r=await fetch(API_BASE+path,{method:body?'POST':'GET',headers:{'Authorization':'tma '+initData,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});if(!r.ok){let t=await r.text();throw Error(t||('Ошибка '+r.status))}return r.json()}
 function notice(t){document.getElementById('shopnotice').textContent=t}
+function diagnose(){
+  const sdk=!!window.Telegram;
+  const app=!!window.Telegram?.WebApp;
+  const data=(window.Telegram?.WebApp?.initData||'').trim();
+  const user=window.Telegram?.WebApp?.initDataUnsafe?.user;
+  const info='Диагностика запуска: Telegram SDK: '+(sdk?'есть':'нет')+'; WebApp: '+(app?'есть':'нет')+'; initData: '+(data?'получены ('+data.length+' символов)':'пусто')+'; пользователь: '+(user?'получен':'нет')+'.';
+  document.getElementById('profilenotice').textContent=info;
+  if(!data) document.getElementById('shopnotice').textContent=info+' Закройте окно и откройте магазин кнопкой в боте.';
+}
+setTimeout(diagnose,500);
+setTimeout(diagnose,1800);
 function renderMe(){if(!me)return;document.getElementById('hello').textContent='Привет, '+(me.name||'пользователь')+'!';document.getElementById('balance').textContent=money(me.balance,me.currency);document.getElementById('profilebalance').textContent=money(me.balance,me.currency);document.getElementById('name').textContent=me.name||'—';document.getElementById('username').textContent=me.username?'@'+me.username:'не указан';document.getElementById('uid').textContent=me.id;document.getElementById('avatar').textContent=(me.name||'S')[0].toUpperCase()}
 function renderCatalog(){const el=document.getElementById('periods');el.innerHTML='';catalog.forEach(p=>{const d=document.createElement('div');d.className='period';d.innerHTML='<b>'+p.days+' дней</b><small>'+money(p.price,me.currency)+' · Остаток: '+p.stock+'</small><div style="display:flex;gap:7px;margin-top:12px"><input aria-label="Количество" type="number" min="1" max="100" value="1" id="q'+p.days+'" style="width:64px;background:#090910;color:white;border:1px solid #444;border-radius:9px;padding:8px"><button class="btn" '+(p.stock<1?'disabled':'')+' onclick="buy('+p.days+')">Купить</button></div>';el.appendChild(d)});document.getElementById('catalogstatus').textContent='АКТУАЛЬНО';}
 async function refresh(){try{me=await api('/api/me');renderMe();catalog=(await api('/api/catalog')).items;renderCatalog();notice('Баланс и наличие синхронизированы с ботом.');document.getElementById('profilenotice').textContent='Аккаунт подтверждён сервером Telegram.'}catch(e){notice(e.message);document.getElementById('catalogstatus').textContent='НЕТ СВЯЗИ';document.getElementById('profilenotice').textContent=e.message}}
