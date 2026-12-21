@@ -62,10 +62,10 @@ def menu(uid):
     rows=[("🛍️ Категории","cats"),("👤 Профиль","profile"),("⚙️ Настройки","settings")]
     if get_user(uid)["role"] in ("admin","owner"): rows.append(("🛠️ Админ-панель","admin"))
     buttons=[InlineKeyboardButton(text=t,callback_data=d) for t,d in rows]
-    buttons.append(InlineKeyboardButton(text="🌐 Открыть магазин",web_app=WebAppInfo(url="https://shadowcheatcs.github.io/ShadowCheat-Reseller-Panel/")))
     return InlineKeyboardMarkup(inline_keyboard=[[b] for b in buttons])
 def bottom_menu(uid):
-    rows=[[KeyboardButton(text="🛍️ Категории"),KeyboardButton(text="👤 Профиль")],
+    rows=[[KeyboardButton(text="🌐 Открыть магазин",web_app=WebAppInfo(url="https://shadowcheatcs.github.io/ShadowCheat-Reseller-Panel/"))],
+          [KeyboardButton(text="🛍️ Категории"),KeyboardButton(text="👤 Профиль")],
           [KeyboardButton(text="⚙️ Настройки")]]
     if get_user(uid)["role"] in ("admin","owner"): rows.append([KeyboardButton(text="🛠️ Админ-панель")])
     return ReplyKeyboardMarkup(keyboard=rows,resize_keyboard=True,is_persistent=True)
@@ -115,8 +115,8 @@ async def main():
             await m.answer("⛔ <b>Доступ пока не открыт</b>\n\nОжидайте, пока владелец панели выдаст вам разрешение.")
         else:
             await m.answer(" ",reply_markup=ReplyKeyboardRemove())
-            await m.answer("✨ <b>Добро пожаловать в ShadowCheat!</b>\n\nВыберите нужный раздел 👇",
-                           reply_markup=menu(m.from_user.id))
+            await m.answer("✨ <b>Добро пожаловать в ShadowCheat!</b>\n\nНажмите «🌐 Открыть магазин» под строкой ввода, чтобы открыть Mini App. Остальные разделы доступны на клавиатуре ниже.",
+                           reply_markup=bottom_menu(m.from_user.id))
 
     @dp.callback_query(F.data.startswith("ownergrant:"))
     async def owner_grant(c:CallbackQuery):
