@@ -18,7 +18,22 @@ def validate_init_data(raw, token):
     except Exception: return None
 
 def create_app(db, token, fx):
-    app=web.Application()
+    @web.middleware
+    async def cors(req, handler):
+        if req.method == "OPTIONS":
+            resp = web.Response(status=204)
+        else:
+            resp = await handler(req)
+        origin = req.headers.get("Origin")
+        if origin == "https://shadowcheatcs.github.io":
+            resp.headers["Access-Control-Allow-Origin"] = origin
+            resp.headers["Vary"] = "Origin"
+            resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+            resp.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type"
+            resp.headers["Access-Control-Max-Age"] = "86400"
+        return resp
+
+    app=web.Application(middlewares=[cors])
     def auth(req):
         raw=req.headers.get("Authorization","")
         if not raw.startswith("tma "): return None
