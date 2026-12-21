@@ -224,7 +224,9 @@ async def main():
         if error:
             await state.clear()
             return await m.answer("Не удалось проверить ключ в ModKey: "+html.escape(error))
-        await state.clear()
+        # Сохраняем ключ в FSM: Telegram возвращает текст сообщения без HTML-тегов,
+        # поэтому извлекать ключ регулярным выражением из c.message.text нельзя.
+        await state.update_data(hwid_key_value=key)
         await m.answer(key_info_text(data,key),
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
                 [InlineKeyboardButton(text="🔄 Сбросить устройство",callback_data="hwid:confirm")],
@@ -232,21 +234,21 @@ async def main():
             ]))
 
     @dp.callback_query(F.data=="hwid:cancel")
-    async def cancel_hwid_reset(c:CallbackQuery):
+    async def cancel_hwid_reset(c:CallbackQuery,state:FSMContext):
+        await state.clear()
         await c.message.edit_reply_markup(reply_markup=None)
         await c.answer("Отменено.")
 
     @dp.callback_query(F.data=="hwid:confirm")
-    async def confirm_hwid_reset(c:CallbackQuery):
+    async def confirm_hwid_reset(c:CallbackQuery,state:FSMContext):
         u=get_user(c.from_user.id,c.from_user.username,c.from_user.first_name)
         if not u["access"]:
             return await c.answer("Доступ не выдан.",show_alert=True)
-        text=c.message.text or ""
-        import re
-        match=re.search(r"Ключ: <code>(.*?)</code>",text)
-        if not match:
-            return await c.answer("Не удалось определить ключ. Введите его заново.",show_alert=True)
-        key=html.unescape(match.group(1))
+        saved=await state.get_data()
+        key=saved.get("hwid_key_value")
+        if not key:
+            return await c.answer("Ключ не найден в сессии. Введите его заново.",show_alert=True)
+        await state.clear()
         await c.answer("Выполняю сброс…")
         data,error=await modkey_action("reset-key-hwid",key)
         if error:
