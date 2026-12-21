@@ -61,11 +61,12 @@ def kb(rows, columns=1):
 def menu(uid):
     rows=[("🛍️ Категории","cats"),("👤 Профиль","profile"),("⚙️ Настройки","settings")]
     if get_user(uid)["role"] in ("admin","owner"): rows.append(("🛠️ Админ-панель","admin"))
-    return kb(rows)
+    buttons=[InlineKeyboardButton(text=t,callback_data=d) for t,d in rows]
+    buttons.append(InlineKeyboardButton(text="🌐 Открыть магазин",web_app=WebAppInfo(url="https://shadowcheatcs.github.io/ShadowCheat-Reseller-Panel/")))
+    return InlineKeyboardMarkup(inline_keyboard=[[b] for b in buttons])
 def bottom_menu(uid):
     rows=[[KeyboardButton(text="🛍️ Категории"),KeyboardButton(text="👤 Профиль")],
-          [KeyboardButton(text="⚙️ Настройки")],
-          [KeyboardButton(text="🌐 Открыть магазин",web_app=WebAppInfo(url="https://shadowcheatcs.github.io/ShadowCheat-Reseller-Panel/"))]]
+          [KeyboardButton(text="⚙️ Настройки")]]
     if get_user(uid)["role"] in ("admin","owner"): rows.append([KeyboardButton(text="🛠️ Админ-панель")])
     return ReplyKeyboardMarkup(keyboard=rows,resize_keyboard=True,is_persistent=True)
 def admin_kb():
