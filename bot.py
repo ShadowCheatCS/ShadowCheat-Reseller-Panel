@@ -62,12 +62,19 @@ def bottom_menu(uid):
 def admin_kb():
     return kb([("📣 Рассылка","a:broadcast"),("💸 Изменить цены","a:price"),("🔐 Доступ пользователю","a:access"),("💰 Изменить баланс","a:balance"),("🎟️ Создать промокод","a:promo"),("📦 Загрузить ключи","a:stock"),("👑 Выдать администратора","a:admin"),("🧩 Настроить права","a:rights"),("📊 Статистика продаж","stats"),("🏠 В меню","menu")])
 def resolve_user(identifier):
-    value=identifier.strip()
+    value=(identifier or "").strip()
     if value.startswith("@"): value=value[1:]
+    value=value.strip()
+    if not value: return None
     if value.isdigit():
         return DB.execute("SELECT * FROM users WHERE uid=?",(int(value),)).fetchone()
-    if not value: return None
-    return DB.execute("SELECT * FROM users WHERE lower(username)=lower(?)",(value,)).fetchone()
+    # Usernames are case-insensitive; tolerate legacy rows stored with an @ prefix/spaces.
+    return DB.execute(
+        "SELECT * FROM users WHERE lower(trim(username))=lower(?) "
+        "OR lower(trim(username))=lower(?) "
+        "OR lower(ltrim(trim(username),'@'))=lower(?) LIMIT 1",
+        (value,"@"+value,value)
+    ).fetchone()
 async def notify_owners(bot, text, reply_markup=None):
     for owner_id in OWNERS:
         try: await bot.send_message(owner_id,text,reply_markup=reply_markup)
