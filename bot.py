@@ -194,7 +194,6 @@ async def main():
 
         return ("🔑 <b>Информация о ключе</b>\n\n"
                 f"Ключ: <code>{html.escape(key)}</code>\n"
-                f"Игра/ПО: {html.escape(str(game))}\n"
                 f"Тип ключа: {html.escape(str(value('key_type')))}\n"
                 f"Статус: <b>{html.escape(status_text)}</b>\n"
                 f"Срок действия: {html.escape(str(duration))}\n"
