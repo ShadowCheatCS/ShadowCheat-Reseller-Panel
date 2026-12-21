@@ -53,7 +53,9 @@ def allowed(uid, right):
     return u["role"]=="owner" or (u["role"]=="admin" and ("all" in u["rights"].split(",") or right in u["rights"].split(",")))
 
 def fmt(rub, cur): return f"{rub:.2f} ₽" if cur=="RUB" else f"${rub/FX:.2f}"
-def kb(rows): return InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=t,callback_data=d)] for t,d in rows])
+def kb(rows, columns=1):
+    buttons=[InlineKeyboardButton(text=t,callback_data=d) for t,d in rows]
+    return InlineKeyboardMarkup(inline_keyboard=[buttons[i:i+columns] for i in range(0,len(buttons),columns)])
 def menu(uid):
     rows=[("🛍️ Категории","cats"),("👤 Профиль","profile"),("⚙️ Настройки","settings")]
     if get_user(uid)["role"] in ("admin","owner"): rows.append(("🛠️ Админ-панель","admin"))
@@ -64,7 +66,7 @@ def bottom_menu(uid):
     if get_user(uid)["role"] in ("admin","owner"): rows.append([KeyboardButton(text="🛠️ Админ-панель")])
     return ReplyKeyboardMarkup(keyboard=rows,resize_keyboard=True,is_persistent=True)
 def admin_kb():
-    return kb([("📣 Рассылка","a:broadcast"),("💸 Изменить цены","a:price"),("🔐 Доступ пользователю","a:access"),("💰 Выдать баланс","a:balance"),("🎟️ Создать промокод","a:promo"),("📦 Загрузить ключи","a:stock"),("👑 Выдать администратора","a:admin"),("🧩 Настроить права","a:rights"),("📊 Статистика продаж","stats"),("👥 Все пользователи","users:0"),("🏠 В меню","menu")])
+    return kb([("📣 Рассылка","a:broadcast"),("💸 Цены","a:price"),("🔐 Доступ","a:access"),("💰 Баланс","a:balance"),("🎟️ Промокоды","a:promo"),("📦 Склад ключей","a:stock"),("👑 Администраторы","a:admin"),("🧩 Права","a:rights"),("📊 Статистика","stats"),("👥 Пользователи","users:0"),("🏠 Главное меню","menu")],columns=2)
 def resolve_user(identifier):
     value=(identifier or "").strip()
     if value.startswith("@"): value=value[1:]
@@ -276,7 +278,7 @@ async def main():
     @dp.callback_query(F.data=="admin")
     async def admin(c:CallbackQuery):
         if not allowed(c.from_user.id,"broadcast"): return await c.answer("Нет прав",show_alert=True)
-        await c.message.edit_text("Админ-панель ShadowCheat:",reply_markup=admin_kb()); await c.answer()
+        await c.message.edit_text("🛡️ <b>SHADOWCHEAT • ADMIN PANEL</b>\n<i>Управление пользователями, продажами и складом</i>\n━━━━━━━━━━━━━━━━━━\nВыберите нужный раздел:",reply_markup=admin_kb()); await c.answer()
 
     @dp.callback_query(F.data.startswith("users:"))
     async def users_list(c:CallbackQuery):
