@@ -163,13 +163,14 @@ async def main():
           reply_markup=kb([("🔑 1 ключ","qty:1"),("🔑 5 ключей","qty:5"),("🔑 10 ключей","qty:10"),("💰 На весь баланс","qty:max"),("✏️ Другое количество","qty:custom")]))
         await c.answer()
 
-    async def deliver_purchase(m:Message,state:FSMContext,q:int):
-        if not 1<=q<=500: return await m.answer("Количество должно быть от 1 до 500.")
+    async def deliver_purchase(m:Message,state:FSMContext,q:int,uid:int=None):
+        uid=uid or m.from_user.id
+        if not 1<=q<=100: return await m.answer("Количество должно быть от 1 до 500.")
         d=(await state.get_data()).get("days")
         if not d: return await m.answer("Выберите срок покупки заново.")
-        u=get_user(m.from_user.id)
+        u=get_user(uid)
         p=DB.execute("SELECT rub FROM prices WHERE days=?",(d,)).fetchone()
-        discount=DB.execute("SELECT * FROM discounts WHERE uid=?",(m.from_user.id,)).fetchone()
+        discount=DB.execute("SELECT * FROM discounts WHERE uid=?",(uid,)).fetchone()
         unit=p["rub"]*(1-discount["percent"]/100) if discount else p["rub"]
         total=unit*q
         stock=DB.execute("SELECT id,key FROM stock WHERE days=? ORDER BY id LIMIT ?",(d,q)).fetchall()
@@ -179,13 +180,13 @@ async def main():
         lines="\n".join(f"{i}. <code>{html.escape(key)}</code>" for i,key in enumerate(keys,1))
         if len(lines)>3700: return await m.answer("Ключи слишком длинные для одного сообщения. Уменьшите количество.")
         DB.execute("DELETE FROM stock WHERE id IN (%s)" % ",".join("?"*q),[x["id"] for x in stock])
-        DB.execute("UPDATE users SET balance=balance-? WHERE uid=?",(total,m.from_user.id))
-        DB.execute("INSERT INTO purchases(uid,days,qty,total,created) VALUES(?,?,?,?,?)",(m.from_user.id,d,q,total,datetime.utcnow().isoformat()))
+        DB.execute("UPDATE users SET balance=balance-? WHERE uid=?",(total,uid))
+        DB.execute("INSERT INTO purchases(uid,days,qty,total,created) VALUES(?,?,?,?,?)",(uid,d,q,total,datetime.utcnow().isoformat()))
         if discount:
             DB.execute("UPDATE promos SET uses=uses-1 WHERE code=?",(discount["code"],))
             DB.execute("INSERT OR IGNORE INTO promo_used VALUES(?,?)",(discount["code"],m.from_user.id))
             DB.execute("DELETE FROM discounts WHERE uid=?",(m.from_user.id,))
-        DB.execute("INSERT INTO issued(uid,keys) VALUES(?,?)",(m.from_user.id,"\n".join(keys)))
+        DB.execute("INSERT INTO issued(uid,keys) VALUES(?,?)",(uid,"\n".join(keys)))
         DB.commit(); await state.clear()
         text=f"🎉 <b>Покупка оформлена!</b>\n\n🔥 ShadowCheat\n⏳ Срок: {d} дней\n🔢 Количество: {q}\n💳 Списано: <b>{fmt(total,u['currency'])}</b>\n\n🔑 <b>Ваши ключи:</b>\n{lines}"
         buttons=[[InlineKeyboardButton(text=f"📋 Копировать ключ {i}",copy_text=CopyTextButton(text=key))] for i,key in enumerate(keys,1)]
@@ -217,7 +218,7 @@ async def main():
             if q<1: return await c.answer("Недостаточно баланса или ключей на складе.",show_alert=True)
         else: q=int(value)
         await c.answer()
-        await deliver_purchase(c.message,state,q)
+        await deliver_purchase(c.message,state,q,uid=c.from_user.id)
 
     @dp.message(S.custom_qty)
     async def custom_quantity(m:Message,state:FSMContext):
