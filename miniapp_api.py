@@ -24,7 +24,10 @@ def create_app(db, token, fx, bot=None):
         if req.method == "OPTIONS":
             resp = web.Response(status=204)
         else:
-            resp = await handler(req)
+            try:
+                resp = await handler(req)
+            except web.HTTPException as exc:
+                resp = exc
         origin = req.headers.get("Origin")
         if origin == "https://shadowcheatcs.github.io":
             resp.headers["Access-Control-Allow-Origin"] = origin
@@ -97,7 +100,7 @@ def create_app(db, token, fx, bot=None):
                 async with ClientSession(timeout=ClientTimeout(total=20)) as session:
                     async with session.post("https://mod.wtf/api/v2/action",json={"api_key":api_key,"method":"reset-key-hwid","soft_id":int(soft_id),"key":key}) as response:
                         data=await response.json(content_type=None)
-                        if response.status!=200 or not isinstance(data,dict) or data.get("ok") is False or data.get("error"):
+                        if response.status!=200 or not isinstance(data,dict) or data.get("ok") is False or data.get("success") is False or data.get("error"):
                             raise web.HTTPBadGateway(text="ModKey rejected reset")
             except web.HTTPException: raise
             except Exception: raise web.HTTPBadGateway(text="ModKey unavailable; reset result may be unknown")
