@@ -1,4 +1,5 @@
-import hashlib, hmac, json, time
+import hashlib, hmac, json, time, secrets, os, asyncio
+from aiohttp import ClientSession, ClientTimeout
 from urllib.parse import parse_qsl
 from aiohttp import web
 
@@ -34,10 +35,74 @@ def create_app(db, token, fx, bot=None):
         return resp
 
     app=web.Application(middlewares=[cors])
+    db.execute('CREATE TABLE IF NOT EXISTS api_tokens(uid INTEGER PRIMARY KEY, digest TEXT NOT NULL, created INTEGER NOT NULL)')
+    db.commit()
+    reset_lock=asyncio.Lock()
     def auth(req):
         raw=req.headers.get("Authorization","")
         if not raw.startswith("tma "): return None
         return validate_init_data(raw[4:],token)
+    def token_auth(req):
+        raw=req.headers.get("Authorization","")
+        if not raw.startswith("Bearer "): return None
+        digest=hashlib.sha256(raw[7:].encode()).hexdigest()
+        row=db.execute("SELECT t.uid FROM api_tokens t JOIN users u ON u.uid=t.uid WHERE t.digest=? AND u.access=1",(digest,)).fetchone()
+        return {"id":row["uid"]} if row else None
+
+    async def rotate_token(req):
+        u=auth(req)
+        if not u: raise web.HTTPUnauthorized()
+        row=db.execute("SELECT access FROM users WHERE uid=?",(int(u["id"]),)).fetchone()
+        if not row or not row["access"]: raise web.HTTPForbidden()
+        body=await req.json()
+        if body.get("revoke"):
+            db.execute("DELETE FROM api_tokens WHERE uid=?",(u["id"],))
+            db.commit()
+            return web.json_response({"ok":True,"revoked":True})
+        value="sc_"+secrets.token_urlsafe(32)
+        digest=hashlib.sha256(value.encode()).hexdigest()
+        db.execute("INSERT OR REPLACE INTO api_tokens(uid,digest,created) VALUES(?,?,?)",(u["id"],digest,int(time.time())))
+        db.commit()
+        return web.json_response({"ok":True,"token":value},headers={"Cache-Control":"no-store"})
+
+    async def token_status(req):
+        u=auth(req)
+        if not u: raise web.HTTPUnauthorized()
+        row=db.execute("SELECT created FROM api_tokens WHERE uid=?",(u["id"],)).fetchone()
+        return web.json_response({"active":bool(row),"created":row["created"] if row else None})
+
+    async def api_purchase(req):
+        u=token_auth(req)
+        if not u: raise web.HTTPUnauthorized()
+        req["api_user"]=u
+        return await purchase(req)
+
+    async def api_reset(req):
+        u=token_auth(req)
+        if not u: raise web.HTTPUnauthorized()
+        try:
+            body=await req.json()
+            key=body["key"]
+            if not isinstance(key,str) or not key or len(key)>200: raise ValueError()
+        except (ValueError,KeyError,TypeError):
+            raise web.HTTPBadRequest(text="Invalid key")
+        # Only keys issued to this account may be reset.
+        owned=any(key in row["keys"].splitlines() for row in db.execute("SELECT keys FROM issued WHERE uid=?",(u["id"],)))
+        if not owned: raise web.HTTPForbidden(text="Key does not belong to this account")
+        api_key=os.getenv("MODKEY_API_KEY","").strip()
+        soft_id=os.getenv("MODKEY_SOFT_ID","24").strip()
+        if not api_key or not soft_id.isdigit(): raise web.HTTPServiceUnavailable(text="ModKey not configured")
+        async with reset_lock:
+            try:
+                async with ClientSession(timeout=ClientTimeout(total=20)) as session:
+                    async with session.post("https://mod.wtf/api/v2/action",json={"api_key":api_key,"method":"reset-key-hwid","soft_id":int(soft_id),"key":key}) as response:
+                        data=await response.json(content_type=None)
+                        if response.status!=200 or not isinstance(data,dict) or data.get("ok") is False or data.get("error"):
+                            raise web.HTTPBadGateway(text="ModKey rejected reset")
+            except web.HTTPException: raise
+            except Exception: raise web.HTTPBadGateway(text="ModKey unavailable; reset result may be unknown")
+        return web.json_response({"ok":True})
+
     async def me(req):
         u=auth(req)
         if not u: raise web.HTTPUnauthorized(text="Invalid Telegram session")
@@ -70,7 +135,7 @@ def create_app(db, token, fx, bot=None):
             out.append({"id":p["id"],"days":p["days"],"qty":p["qty"],"total":round(p["total"]/fx,2),"date":p["created"]})
         return web.json_response({"items":out})
     async def purchase(req):
-        u=auth(req)
+        u=req.get("api_user") or auth(req)
         if not u: raise web.HTTPUnauthorized()
         uid=int(u["id"]); row=db.execute("SELECT * FROM users WHERE uid=?",(uid,)).fetchone()
         if not row or not row["access"]: raise web.HTTPForbidden()
@@ -117,6 +182,10 @@ def create_app(db, token, fx, bot=None):
             db.rollback(); raise web.HTTPConflict(text=str(e))
         except Exception:
             db.rollback(); raise
+    app.router.add_get("/api/token",token_status)
+    app.router.add_post("/api/token",rotate_token)
+    app.router.add_post("/v1/keys",api_purchase)
+    app.router.add_post("/v1/keys/reset",api_reset)
     app.router.add_get("/api/me",me)
     app.router.add_get("/api/catalog",catalog)
     app.router.add_get("/api/purchases",history)
