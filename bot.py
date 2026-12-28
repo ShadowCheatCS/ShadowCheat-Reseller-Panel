@@ -284,7 +284,7 @@ async def main():
         action=routes[m.text]
         if action=="admin" and get_user(m.from_user.id,m.from_user.username,m.from_user.first_name)["role"] not in ("admin","owner"):
             return await m.answer("⛔ Нет доступа к админ-панели.")
-        if action=="cats": await m.answer("🛍️ <b>Категории</b>",reply_markup=kb([("🔥 ShadowCheat","product")]))
+        if action=="cats": await m.answer("🛍️ <b>Категории</b>",reply_markup=kb([("🔥 CounterFlame","product"),("🌿 Oxide Android","category:oxide_android"),("🖥 Oxide PC","category:oxide_pc")]))
         elif action=="profile":
             u=get_user(m.from_user.id,m.from_user.username,m.from_user.first_name)
             await m.answer(f"👤 <b>Твой профиль</b>\n\n🪪 @{u['username'] or 'не указан'}\n🆔 <code>{u['uid']}</code>\n💰 Баланс: <b>{fmt(u['balance'],u['currency'])}</b>",
@@ -303,7 +303,15 @@ async def main():
 
     @dp.callback_query(F.data=="cats")
     async def cats(c:CallbackQuery):
-        await c.message.edit_text("🛍️ <b>Категории</b>\n\nВыберите продукт:",reply_markup=kb([("🔥 ShadowCheat","product"),("⬅️ Назад","menu")])); await c.answer()
+        await c.message.edit_text("🛍️ <b>Категории</b>\n\nВыберите продукт:",reply_markup=kb([("🔥 CounterFlame","product"),("🌿 Oxide Android","category:oxide_android"),("🖥 Oxide PC","category:oxide_pc"),("⬅️ Назад","menu")])); await c.answer()
+
+    @dp.callback_query(F.data.in_({"category:oxide_android", "category:oxide_pc"}))
+    async def oxide_category(c:CallbackQuery):
+        if not get_user(c.from_user.id,c.from_user.username,c.from_user.first_name)["access"]:
+            return await c.answer("Доступ запрещён",show_alert=True)
+        name={"category:oxide_android":"🌿 Oxide Android","category:oxide_pc":"🖥 Oxide PC"}[c.data]
+        await c.message.edit_text(f"<b>{name}</b>\n\nТовары пока не добавлены.",reply_markup=kb([("⬅️ Назад","cats")]))
+        await c.answer()
 
     @dp.callback_query(F.data=="product")
     async def product(c:CallbackQuery):
@@ -312,7 +320,7 @@ async def main():
             n=DB.execute("SELECT COUNT(*) n FROM stock WHERE days=?",(p["days"],)).fetchone()["n"]
             rows.append((f'{p["days"]} дней — {fmt(p["rub"],u["currency"])} (остаток {n})',f'p:{p["days"]}'))
         rows.append(("⬅️ Назад","cats"))
-        await c.message.edit_text("🔥 <b>ShadowCheat</b>\n\nВыберите срок действия ключа:",reply_markup=kb(rows)); await c.answer()
+        await c.message.edit_text("🔥 <b>CounterFlame</b>\n\nВыберите срок действия ключа:",reply_markup=kb(rows)); await c.answer()
 
     @dp.callback_query(F.data.startswith("p:"))
     async def choose(c:CallbackQuery,state:FSMContext):
@@ -329,12 +337,12 @@ async def main():
             if amount<=maximum: choices.append((label,f"qty:{amount}"))
         if maximum>=1:
             choices.extend([("💰 На весь баланс","qty:max"),("✏️ Другое количество","qty:custom")])
-            message=f"🔥 <b>ShadowCheat • {d} дней</b>\n💵 Цена за ключ: <b>{fmt(unit,u['currency'])}</b>\n💰 Ваш баланс: <b>{fmt(u['balance'],u['currency'])}</b>\n📦 Доступно ключей: <b>{available}</b>\n\nВыберите количество:"
+            message=f"🔥 <b>CounterFlame • {d} дней</b>\n💵 Цена за ключ: <b>{fmt(unit,u['currency'])}</b>\n💰 Ваш баланс: <b>{fmt(u['balance'],u['currency'])}</b>\n📦 Доступно ключей: <b>{available}</b>\n\nВыберите количество:"
         else:
             reasons=[]
             if available<1: reasons.append("На складе пока нет ключей этого срока.")
             if affordable<1: reasons.append(f"Недостаточно баланса даже на один ключ. Нужно {fmt(unit,u['currency'])}, у вас {fmt(u['balance'],u['currency'])}.")
-            message=f"🔥 <b>ShadowCheat • {d} дней</b>\n\n"+"\n".join(reasons)+"\n\nПополните баланс или выберите другой срок."
+            message=f"🔥 <b>CounterFlame • {d} дней</b>\n\n"+"\n".join(reasons)+"\n\nПополните баланс или выберите другой срок."
         choices.append(("⬅️ Назад к тарифам","product"))
         await c.message.answer(message,reply_markup=kb(choices))
         await c.answer()
@@ -364,7 +372,7 @@ async def main():
             DB.execute("DELETE FROM discounts WHERE uid=?",(uid,))
         DB.execute("INSERT INTO issued(uid,keys) VALUES(?,?)",(uid,"\n".join(keys)))
         DB.commit(); await state.clear()
-        text=f"🎉 <b>Покупка оформлена!</b>\n\n🔥 ShadowCheat\n⏳ Срок: {d} дней\n🔢 Количество: {q}\n💳 Списано: <b>{fmt(total,u['currency'])}</b>\n\n🔑 <b>Ваши ключи:</b>\n{lines}"
+        text=f"🎉 <b>Покупка оформлена!</b>\n\n🔥 CounterFlame\n⏳ Срок: {d} дней\n🔢 Количество: {q}\n💳 Списано: <b>{fmt(total,u['currency'])}</b>\n\n🔑 <b>Ваши ключи:</b>\n{lines}"
         all_keys="\n".join(key.strip() for key in keys)
         if len(all_keys)<=256:
             buttons=[[InlineKeyboardButton(text="📋 Скопировать все ключи",copy_text=CopyTextButton(text=all_keys))]]
