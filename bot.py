@@ -209,13 +209,13 @@ async def main():
         u=get_user(m.from_user.id,m.from_user.username,m.from_user.first_name)
         if not u["access"]: return await m.answer("⛔ Доступ не выдан.")
         await state.set_state(S.hwid_key)
-        await m.answer("🔑 Введите любой ключ из ModKey. Доступны ключи всего подключённого ПО, не только купленные через магазин:")
+        await m.answer("🔑 Введите ключ одной строкой:",reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⬅️ Назад",callback_data="hwid:cancel")]]))
 
     @dp.message(S.hwid_key)
     async def lookup_hwid_key(m:Message,state:FSMContext):
         key=(m.text or "").strip()
         if not key or len(key)>200 or any(ch.isspace() for ch in key):
-            return await m.answer("Некорректный формат ключа. Отправьте ключ одной строкой.")
+            return await m.answer("Некорректный формат ключа. Отправьте ключ одной строкой.",reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⬅️ Назад",callback_data="hwid:cancel")]]))
         u=get_user(m.from_user.id,m.from_user.username,m.from_user.first_name)
         if not u["access"]:
             await state.clear()
@@ -223,21 +223,22 @@ async def main():
         data,error=await modkey_action("get-key",key)
         if error:
             await state.clear()
-            return await m.answer("Не удалось проверить ключ в ModKey: "+html.escape(error))
+            return await m.answer("Не удалось проверить ключ в ModKey: "+html.escape(error),reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="⬅️ Назад",callback_data="hwid:cancel")]]))
         # Сохраняем ключ в FSM: Telegram возвращает текст сообщения без HTML-тегов,
         # поэтому извлекать ключ регулярным выражением из c.message.text нельзя.
         await state.update_data(hwid_key_value=key)
         await m.answer(key_info_text(data,key),
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
                 [InlineKeyboardButton(text="🔄 Сбросить устройство",callback_data="hwid:confirm")],
-                [InlineKeyboardButton(text="Отмена",callback_data="hwid:cancel")]
+                [InlineKeyboardButton(text="⬅️ Назад",callback_data="hwid:cancel")]
             ]))
 
     @dp.callback_query(F.data=="hwid:cancel")
     async def cancel_hwid_reset(c:CallbackQuery,state:FSMContext):
         await state.clear()
-        await c.message.edit_reply_markup(reply_markup=None)
-        await c.answer("Отменено.")
+        await c.message.edit_text("🏠 Возврат в главное меню.")
+        await c.message.answer("Выберите раздел 👇",reply_markup=bottom_menu(c.from_user.id))
+        await c.answer()
 
     @dp.callback_query(F.data=="hwid:confirm")
     async def confirm_hwid_reset(c:CallbackQuery,state:FSMContext):
