@@ -39,7 +39,14 @@ def create_app(db, token, fx, bot=None):
 
     app=web.Application(middlewares=[cors])
     db.execute("CREATE TABLE IF NOT EXISTS soft_status(product TEXT PRIMARY KEY, status TEXT NOT NULL)")
-    db.execute('CREATE TABLE IF NOT EXISTS api_tokens(uid INTEGER PRIMARY KEY, digest TEXT NOT NULL, created INTEGER NOT NULL)')
+    token_cols=[r["name"] for r in db.execute("PRAGMA table_info(api_tokens)")] if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='api_tokens'").fetchone() else []
+    if token_cols and "product" not in token_cols:
+        db.execute("ALTER TABLE api_tokens RENAME TO api_tokens_legacy")
+        db.execute("CREATE TABLE api_tokens(uid INTEGER NOT NULL, product TEXT NOT NULL, digest TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY(uid,product))")
+        db.execute("INSERT OR IGNORE INTO api_tokens(uid,product,digest,created) SELECT uid,'counterflame',digest,created FROM api_tokens_legacy")
+        db.execute("DROP TABLE api_tokens_legacy")
+    else:
+        db.execute("CREATE TABLE IF NOT EXISTS api_tokens(uid INTEGER NOT NULL, product TEXT NOT NULL, digest TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY(uid,product))")
     db.commit()
     reset_lock=asyncio.Lock()
     def auth(req):
@@ -50,8 +57,8 @@ def create_app(db, token, fx, bot=None):
         raw=req.headers.get("Authorization","")
         if not raw.startswith("Bearer "): return None
         digest=hashlib.sha256(raw[7:].encode()).hexdigest()
-        row=db.execute("SELECT t.uid FROM api_tokens t JOIN users u ON u.uid=t.uid WHERE t.digest=? AND u.access=1",(digest,)).fetchone()
-        return {"id":row["uid"]} if row else None
+        row=db.execute("SELECT t.uid,t.product FROM api_tokens t JOIN users u ON u.uid=t.uid WHERE t.digest=? AND u.access=1",(digest,)).fetchone()
+        return {"id":row["uid"],"product":row["product"]} if row else None
 
     async def rotate_token(req):
         u=auth(req)
@@ -59,21 +66,25 @@ def create_app(db, token, fx, bot=None):
         row=db.execute("SELECT access FROM users WHERE uid=?",(int(u["id"]),)).fetchone()
         if not row or not row["access"]: raise web.HTTPForbidden()
         body=await req.json()
+        product=body.get("product")
+        if product not in ("counterflame","oxide_lite"): raise web.HTTPBadRequest(text="Invalid product")
         if body.get("revoke"):
-            db.execute("DELETE FROM api_tokens WHERE uid=?",(u["id"],))
+            db.execute("DELETE FROM api_tokens WHERE uid=? AND product=?",(u["id"],product))
             db.commit()
             return web.json_response({"ok":True,"revoked":True})
         value="sc_"+secrets.token_urlsafe(32)
         digest=hashlib.sha256(value.encode()).hexdigest()
-        db.execute("INSERT OR REPLACE INTO api_tokens(uid,digest,created) VALUES(?,?,?)",(u["id"],digest,int(time.time())))
+        db.execute("INSERT OR REPLACE INTO api_tokens(uid,product,digest,created) VALUES(?,?,?,?)",(u["id"],product,digest,int(time.time())))
         db.commit()
-        return web.json_response({"ok":True,"token":value},headers={"Cache-Control":"no-store"})
+        return web.json_response({"ok":True,"token":value,"product":product},headers={"Cache-Control":"no-store"})
 
     async def token_status(req):
         u=auth(req)
         if not u: raise web.HTTPUnauthorized()
-        row=db.execute("SELECT created FROM api_tokens WHERE uid=?",(u["id"],)).fetchone()
-        return web.json_response({"active":bool(row),"created":row["created"] if row else None})
+        product=req.query.get("product","")
+        if product not in ("counterflame","oxide_lite"): raise web.HTTPBadRequest(text="Specify product")
+        row=db.execute("SELECT created FROM api_tokens WHERE uid=? AND product=?",(u["id"],product)).fetchone()
+        return web.json_response({"active":bool(row),"created":row["created"] if row else None,"product":product})
 
     async def api_purchase(req):
         u=token_auth(req)
@@ -152,6 +163,7 @@ def create_app(db, token, fx, bot=None):
         except Exception: raise web.HTTPBadRequest(text="Invalid request")
         if days not in (1,7,14,30,60) or not 1<=qty<=100: raise web.HTTPBadRequest(text="Invalid quantity or period")
         if product not in ("counterflame","oxide_lite"): raise web.HTTPBadRequest(text="Unknown product")
+        if req.get("api_user") and req["api_user"]["product"] != product: raise web.HTTPForbidden(text="This API token is not authorized for this product")
         if product=="oxide_lite":
             cur=db.execute("SELECT rub FROM oxide_prices WHERE days=?",(days,)).fetchone()
         else: cur=db.execute("SELECT rub FROM prices WHERE days=?",(days,)).fetchone()
