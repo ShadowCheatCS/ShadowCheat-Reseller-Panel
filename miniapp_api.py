@@ -124,7 +124,8 @@ def create_app(db, token, fx, bot=None):
             for p in db.execute("SELECT days,rub FROM prices ORDER BY days").fetchall():
                 count=db.execute("SELECT COUNT(*) AS n FROM stock WHERE days=?",(p["days"],)).fetchone()["n"]
                 items.append({"days":int(p["days"]),"price":round(float(p["rub"])/divisor,2),"stock":int(count)})
-            for d,rub in ((1,50),(7,300),(30,600)):
+            for p in db.execute("SELECT days,rub FROM oxide_prices ORDER BY days").fetchall():
+                d=int(p["days"]); rub=float(p["rub"])
                 count=db.execute("SELECT COUNT(*) n FROM oxide_stock WHERE days=?",(d,)).fetchone()["n"]
                 items.append({"days":d,"price":round(rub/divisor,2),"stock":count,"product":"oxide_lite"})
             return web.json_response({"items":items})
