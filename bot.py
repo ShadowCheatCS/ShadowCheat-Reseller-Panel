@@ -311,7 +311,7 @@ async def main():
 
     OXIDE_LITE={1:50,7:300,30:600}
     status_names={"updated":"🟢 Обновлён","updating":"🟡 На обновлении","maintenance":"🛠 На тех. работах"}
-    soft_names={"counterflame":"🔥 CounterFlame","oxide_android":"🌿 Oxide Android","oxide_lite":"🌿 Oxide Android • Lite","oxide_vip":"🌿 Oxide Android • Vip"}
+    soft_names={"counterflame":"🔥 CounterFlame","oxide_android":"🌿 Oxide Android","oxide_lite":f"🌿 Oxide Android • Lite\nСтатус: {soft_status('oxide_lite')}","oxide_vip":"🌿 Oxide Android • Vip"}
     def soft_status(product):
         row=DB.execute("SELECT status FROM soft_status WHERE product=?",(product,)).fetchone()
         return status_names.get(row["status"] if row else "updated","Неизвестно")
