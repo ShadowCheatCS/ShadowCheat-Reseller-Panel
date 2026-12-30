@@ -26,6 +26,7 @@ def init():
     
     CREATE TABLE IF NOT EXISTS users(uid INTEGER PRIMARY KEY, username TEXT, first_name TEXT, access INTEGER DEFAULT 0, role TEXT DEFAULT 'user', rights TEXT DEFAULT '', balance REAL DEFAULT 0, currency TEXT DEFAULT 'USD');
     CREATE TABLE IF NOT EXISTS prices(days INTEGER PRIMARY KEY, rub REAL NOT NULL);
+    CREATE TABLE IF NOT EXISTS oxide_prices(days INTEGER PRIMARY KEY, rub REAL NOT NULL);
     CREATE TABLE IF NOT EXISTS stock(id INTEGER PRIMARY KEY AUTOINCREMENT, days INTEGER, key TEXT UNIQUE, added_by INTEGER);
     CREATE TABLE IF NOT EXISTS promos(code TEXT PRIMARY KEY, kind TEXT, amount REAL, uses INTEGER);
     CREATE TABLE IF NOT EXISTS promo_used(code TEXT, uid INTEGER, PRIMARY KEY(code,uid));
@@ -36,6 +37,7 @@ def init():
     columns={r["name"] for r in DB.execute("PRAGMA table_info(users)")}
     if "first_name" not in columns: DB.execute("ALTER TABLE users ADD COLUMN first_name TEXT")
     for d,p in DEFAULT.items(): DB.execute("INSERT OR IGNORE INTO prices VALUES(?,?)",(d,p))
+    for d,p in {1:50,7:300,30:600}.items(): DB.execute("INSERT OR IGNORE INTO oxide_prices VALUES(?,?)",(d,p))
     DB.execute("UPDATE users SET currency='USD' WHERE currency='RUB'")
     for uid in OWNERS:
         DB.execute("INSERT INTO users(uid,access,role,rights) VALUES(?,1,'owner','all') ON CONFLICT(uid) DO UPDATE SET access=1,role='owner',rights='all'",(uid,))
@@ -352,6 +354,7 @@ async def main():
     async def oxide_lite(c:CallbackQuery):
         u=get_user(c.from_user.id); rows=[]
         for d,rub in OXIDE_LITE.items():
+            rub=DB.execute("SELECT rub FROM oxide_prices WHERE days=?",(d,)).fetchone()["rub"]
             n=DB.execute("SELECT COUNT(*) n FROM oxide_stock WHERE days=?",(d,)).fetchone()["n"]
             rows.append((f"{d} дней — {fmt(rub,u['currency'])} (остаток {n})",f"oxidebuy:{d}"))
         rows.append(("⬅️ Назад","category:oxide_android"))
@@ -361,7 +364,7 @@ async def main():
     async def oxide_buy(c:CallbackQuery):
         d=int(c.data.split(":")[1]); u=get_user(c.from_user.id)
         if not u["access"] or d not in OXIDE_LITE: return await c.answer("Доступ запрещён",show_alert=True)
-        price=OXIDE_LITE[d]
+        price=DB.execute("SELECT rub FROM oxide_prices WHERE days=?",(d,)).fetchone()["rub"]
         try:
             DB.execute("BEGIN IMMEDIATE")
             u=get_user(c.from_user.id)
@@ -630,6 +633,10 @@ async def main():
           "admin":"Укажите @username или Telegram ID пользователя для выдачи роли администратора.",
           "rights":"Укажите @username или Telegram ID и права через запятую: broadcast,price,access,balance,promo,stock,softstatus,admins или all."
         }
+        if action=="price":
+            await state.clear()
+            await c.message.answer("Выберите категорию:",reply_markup=kb([("🔥 CounterFlame","pricecat:counter"),("🌿 Oxide Android • Lite","pricecat:lite"),("⬅️ Назад","admin")]))
+            return await c.answer()
         if action=="stock":
             await state.clear(); await c.message.answer("Выберите категорию",reply_markup=kb([("CounterFlame","stockpick:counter"),("Oxide Android","stockpick:oxide"),("⬅️ Назад","admin")])); return await c.answer()
         await state.set_state(states.get(action,getattr(S,action)))
@@ -645,14 +652,42 @@ async def main():
             except Exception: pass
         await state.clear(); await m.answer(f"Рассылка завершена. Доставлено: {sent}.")
 
+    @dp.callback_query(F.data.startswith("pricecat:"))
+    async def price_category(c:CallbackQuery):
+        if not allowed(c.from_user.id,"price"): return await c.answer("Недостаточно прав",show_alert=True)
+        product=c.data.split(":")[1]
+        if product not in ("counter","lite"): return await c.answer("Неизвестная категория",show_alert=True)
+        periods=DEFAULT if product=="counter" else OXIDE_LITE
+        table="prices" if product=="counter" else "oxide_prices"
+        rows=[]
+        for d in periods:
+            p=DB.execute(f"SELECT rub FROM {table} WHERE days=?",(d,)).fetchone()
+            rows.append((f"{d} дней — {p['rub']:g} ₽",f"priceperiod:{product}:{d}"))
+        rows.append(("⬅️ Назад","a:price"))
+        await c.message.edit_text("Выберите товар / период для изменения цены:",reply_markup=kb(rows)); await c.answer()
+
+    @dp.callback_query(F.data.startswith("priceperiod:"))
+    async def price_period(c:CallbackQuery,state:FSMContext):
+        if not allowed(c.from_user.id,"price"): return await c.answer("Недостаточно прав",show_alert=True)
+        _,product,days=c.data.split(":"); d=int(days)
+        if product not in ("counter","lite") or d not in (DEFAULT if product=="counter" else OXIDE_LITE): return await c.answer("Некорректный период",show_alert=True)
+        await state.update_data(price_product=product,price_days=d)
+        await state.set_state(S.price)
+        await c.message.answer(f"Введите новую цену в рублях для {'CounterFlame' if product=='counter' else 'Oxide Android • Lite'}, {d} дней:")
+        await c.answer()
+
     @dp.message(S.price)
     async def price(m:Message,state:FSMContext):
         if not allowed(m.from_user.id,"price"): return
         try:
-            d,v=m.text.split(); d=int(d); v=float(v)
-            if d not in DEFAULT or v<=0: raise ValueError()
-            DB.execute("UPDATE prices SET rub=? WHERE days=?",(v,d)); DB.commit(); await m.answer("Цена обновлена.")
-        except: await m.answer("Формат: 30 550. Доступные периоды: 1, 7, 14, 30, 60.")
+            data=await state.get_data(); product=data.get("price_product"); d=int(data.get("price_days")); v=float(m.text.replace(",","."))
+            if product not in ("counter","lite") or d not in (DEFAULT if product=="counter" else OXIDE_LITE) or v<=0: raise ValueError()
+            table="prices" if product=="counter" else "oxide_prices"
+            DB.execute(f"UPDATE {table} SET rub=? WHERE days=?",(v,d)); DB.commit()
+            await m.answer(f"✅ Цена обновлена: {'CounterFlame' if product=='counter' else 'Oxide Android • Lite'} • {d} дней — {v:g} ₽")
+        except Exception:
+            await m.answer("Некорректная цена. Введите положительное число, например 550.")
+            return
         await state.clear()
 
     @dp.message(S.access)
