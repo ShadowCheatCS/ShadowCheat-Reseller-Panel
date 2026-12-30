@@ -274,7 +274,7 @@ async def main():
     async def show_webapp_button(m:Message):
         if not get_user(m.from_user.id,m.from_user.username,m.from_user.first_name)["access"]:
             return await m.answer("⛔ Доступ не выдан.")
-        await m.answer("🌐 <b>Веб-приложение ShadowCheat</b>\\nНажмите кнопку ниже, чтобы открыть магазин.",
+        await m.answer("🌐 <b>Веб-приложение ShadowCheat</b>\nНажмите кнопку ниже, чтобы открыть магазин.",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
                 InlineKeyboardButton(text="🛍️ Открыть магазин",web_app=WebAppInfo(url="https://shadowcheatcs.github.io/ShadowCheat-Reseller-Panel/"))
             ]]))
@@ -436,7 +436,7 @@ async def main():
             await m.answer(text,reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
         else:
             await m.answer(
-                text+"\\n\\n<i>Все ключи показаны выше. Telegram ограничивает текст кнопки копирования 256 символами, поэтому одна кнопка не может вместить их все.</i>"
+                text+"\n\n<i>Все ключи показаны выше. Telegram ограничивает текст кнопки копирования 256 символами, поэтому одна кнопка не может вместить их все.</i>"
             )
 
     @dp.message(S.qty)
