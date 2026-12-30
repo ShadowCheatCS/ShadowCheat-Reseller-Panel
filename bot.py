@@ -311,8 +311,8 @@ async def main():
 
     OXIDE_LITE={1:50,7:300,30:600}
     status_names={"updated":"🟢 Обновлён","updating":"🟡 На обновлении","maintenance":"🛠 На тех. работах"}
-    soft_names={"counterflame":"🔥 CounterFlame","oxide_android":"🌿 Oxide Android","oxide_lite":f"🌿 Oxide Android • Lite\nСтатус: {soft_status('oxide_lite')}","oxide_vip":"🌿 Oxide Android • Vip"}
-    def soft_status(product):
+    soft_names={"counterflame":"🔥 CounterFlame","oxide_android":"🌿 Oxide Android","oxide_lite":f"🌿 Oxide Android • Lite\nСтатус: {get_soft_status('oxide_lite')}","oxide_vip":"🌿 Oxide Android • Vip"}
+    def get_soft_status(product):
         row=DB.execute("SELECT status FROM soft_status WHERE product=?",(product,)).fetchone()
         return status_names.get(row["status"] if row else "updated","Неизвестно")
 
@@ -327,7 +327,7 @@ async def main():
         if not allowed(c.from_user.id,"softstatus"): return await c.answer("Недостаточно прав",show_alert=True)
         product=c.data.split(":")[1]
         if product not in soft_names: return await c.answer("Неизвестный продукт",show_alert=True)
-        await c.message.edit_text(f"{soft_names[product]}\nТекущий статус: {soft_status(product)}\n\nВыберите новый статус:",reply_markup=kb([(name,f"softset:{product}:{key}") for key,name in status_names.items()]+[("⬅️ Назад","a:softstatus")]))
+        await c.message.edit_text(f"{soft_names[product]}\nТекущий статус: {get_soft_status(product)}\n\nВыберите новый статус:",reply_markup=kb([(name,f"softset:{product}:{key}") for key,name in status_names.items()]+[("⬅️ Назад","a:softstatus")]))
         await c.answer()
 
     @dp.callback_query(F.data.startswith("softset:"))
@@ -342,11 +342,11 @@ async def main():
 
     @dp.callback_query(F.data=="category:oxide_android")
     async def oxide_category(c:CallbackQuery):
-        await c.message.edit_text(f"🌿 Oxide Android\n\nСтатус: {soft_status('oxide_android')}",reply_markup=kb([("Lite","oxide:lite"),("Vip","oxide:vip"),("⬅️ Назад","cats")])); await c.answer()
+        await c.message.edit_text(f"🌿 Oxide Android\n\nСтатус: {get_soft_status('oxide_android')}",reply_markup=kb([("Lite","oxide:lite"),("Vip","oxide:vip"),("⬅️ Назад","cats")])); await c.answer()
 
     @dp.callback_query(F.data=="oxide:vip")
     async def oxide_vip(c:CallbackQuery):
-        await c.message.edit_text(f"Oxide Android • Vip\nСтатус: {soft_status('oxide_vip')}\n\nТарифы пока не добавлены.",reply_markup=kb([("⬅️ Назад","category:oxide_android")])); await c.answer()
+        await c.message.edit_text(f"Oxide Android • Vip\nСтатус: {get_soft_status('oxide_vip')}\n\nТарифы пока не добавлены.",reply_markup=kb([("⬅️ Назад","category:oxide_android")])); await c.answer()
 
     @dp.callback_query(F.data=="oxide:lite")
     async def oxide_lite(c:CallbackQuery):
@@ -355,7 +355,7 @@ async def main():
             n=DB.execute("SELECT COUNT(*) n FROM oxide_stock WHERE days=?",(d,)).fetchone()["n"]
             rows.append((f"{d} дней — {fmt(rub,u['currency'])} (остаток {n})",f"oxidebuy:{d}"))
         rows.append(("⬅️ Назад","category:oxide_android"))
-        await c.message.edit_text(f"🌿 Oxide Android • Lite\nСтатус: {soft_status('oxide_lite')}",reply_markup=kb(rows)); await c.answer()
+        await c.message.edit_text(f"🌿 Oxide Android • Lite\nСтатус: {get_soft_status('oxide_lite')}",reply_markup=kb(rows)); await c.answer()
 
     @dp.callback_query(F.data.startswith("oxidebuy:"))
     async def oxide_buy(c:CallbackQuery):
@@ -408,7 +408,7 @@ async def main():
             n=DB.execute("SELECT COUNT(*) n FROM stock WHERE days=?",(p["days"],)).fetchone()["n"]
             rows.append((f'{p["days"]} дней — {fmt(p["rub"],u["currency"])} (остаток {n})',f'p:{p["days"]}'))
         rows.append(("⬅️ Назад","cats"))
-        await c.message.edit_text(f"🔥 <b>CounterFlame</b>\n\nСтатус: {soft_status('counterflame')}\n\nВыберите срок действия ключа:",reply_markup=kb(rows)); await c.answer()
+        await c.message.edit_text(f"🔥 <b>CounterFlame</b>\n\nСтатус: {get_soft_status('counterflame')}\n\nВыберите срок действия ключа:",reply_markup=kb(rows)); await c.answer()
 
     @dp.callback_query(F.data.startswith("p:"))
     async def choose(c:CallbackQuery,state:FSMContext):
