@@ -123,7 +123,7 @@ def create_app(db, token, fx, bot=None):
             divisor=fx if user["currency"]=="USD" else 1
             for p in db.execute("SELECT days,rub FROM prices ORDER BY days").fetchall():
                 count=db.execute("SELECT COUNT(*) AS n FROM stock WHERE days=?",(p["days"],)).fetchone()["n"]
-                items.append({"days":int(p["days"]),"price":round(float(p["rub"])/divisor,2),"stock":int(count)})
+                items.append({"days":int(p["days"]),"price":round(float(p["rub"])/divisor,2),"stock":int(count),"product":"counterflame"})
             for p in db.execute("SELECT days,rub FROM oxide_prices ORDER BY days").fetchall():
                 d=int(p["days"]); rub=float(p["rub"])
                 count=db.execute("SELECT COUNT(*) n FROM oxide_stock WHERE days=?",(d,)).fetchone()["n"]
