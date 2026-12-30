@@ -123,6 +123,9 @@ def create_app(db, token, fx, bot=None):
             for p in db.execute("SELECT days,rub FROM prices ORDER BY days").fetchall():
                 count=db.execute("SELECT COUNT(*) AS n FROM stock WHERE days=?",(p["days"],)).fetchone()["n"]
                 items.append({"days":int(p["days"]),"price":round(float(p["rub"])/divisor,2),"stock":int(count)})
+            for d,rub in ((1,50),(7,300),(30,600)):
+                count=db.execute("SELECT COUNT(*) n FROM oxide_stock WHERE days=?",(d,)).fetchone()["n"]
+                items.append({"days":d,"price":round(rub/divisor,2),"stock":count,"product":"oxide_lite"})
             return web.json_response({"items":items})
         except Exception as e:
             print("MINIAPP CATALOG ERROR:",repr(e),flush=True)
@@ -143,10 +146,15 @@ def create_app(db, token, fx, bot=None):
         uid=int(u["id"]); row=db.execute("SELECT * FROM users WHERE uid=?",(uid,)).fetchone()
         if not row or not row["access"]: raise web.HTTPForbidden()
         try:
-            body=await req.json(); days=int(body.get("days")); qty=int(body.get("qty"))
+            body=await req.json(); days=int(body.get("days")); qty=int(body.get("qty")); product=body.get("product","counterflame")
         except Exception: raise web.HTTPBadRequest(text="Invalid request")
         if days not in (1,7,14,30,60) or not 1<=qty<=100: raise web.HTTPBadRequest(text="Invalid quantity or period")
-        cur=db.execute("SELECT rub FROM prices WHERE days=?",(days,)).fetchone()
+        if product not in ("counterflame","oxide_lite"): raise web.HTTPBadRequest(text="Unknown product")
+        if product=="oxide_lite":
+            oxide_prices={1:50,7:300,30:600}
+            if days not in oxide_prices: raise web.HTTPBadRequest(text="Unknown tariff")
+            cur={"rub":oxide_prices[days]}
+        else: cur=db.execute("SELECT rub FROM prices WHERE days=?",(days,)).fetchone()
         if not cur: raise web.HTTPBadRequest(text="Unknown tariff")
         discount=db.execute("SELECT percent FROM discounts WHERE uid=?",(uid,)).fetchone()
         unit=cur["rub"]*(1-discount["percent"]/100) if discount else cur["rub"]
@@ -154,12 +162,13 @@ def create_app(db, token, fx, bot=None):
         db.execute("BEGIN IMMEDIATE")
         try:
             fresh=db.execute("SELECT balance,currency,access FROM users WHERE uid=?",(uid,)).fetchone()
-            stock=db.execute("SELECT id,key FROM stock WHERE days=? ORDER BY id LIMIT ?",(days,qty)).fetchall()
+            stock_table="oxide_stock" if product=="oxide_lite" else "stock"
+            stock=db.execute("SELECT id,key FROM "+stock_table+" WHERE days=? ORDER BY id LIMIT ?",(days,qty)).fetchall()
             if not fresh or not fresh["access"]: raise ValueError("Access denied")
             if len(stock)<qty: raise ValueError("Not enough keys in stock")
             if fresh["balance"]<total: raise ValueError("Insufficient balance")
             keys=[x["key"] for x in stock]
-            db.execute("DELETE FROM stock WHERE id IN (%s)" % ",".join("?"*qty),[x["id"] for x in stock])
+            db.execute("DELETE FROM "+stock_table+" WHERE id IN (%s)" % ",".join("?"*qty),[x["id"] for x in stock])
             db.execute("UPDATE users SET balance=balance-? WHERE uid=?",(total,uid))
             db.execute("INSERT INTO purchases(uid,days,qty,total,created) VALUES(?,?,?,?,?)",(uid,days,qty,total,__import__("datetime").datetime.utcnow().isoformat()))
             db.execute("INSERT INTO issued(uid,keys) VALUES(?,?)",(uid,"\n".join(keys)))
@@ -175,7 +184,7 @@ def create_app(db, token, fx, bot=None):
                     currency=fresh["currency"]
                     amount=f"{charged:.2f} ₽" if currency=="RUB" else f"${charged:.2f}"
                     notice=(f"🎉 <b>Покупка через Mini App оформлена!</b>\n\n"
-                            f"🔥 ShadowCheat\n⏳ Срок: {days} дней\n🔢 Количество: {qty}\n"
+                            f"🔥 {'Oxide Android • Lite' if product=='oxide_lite' else 'CounterFlame'}\n⏳ Срок: {days} дней\n🔢 Количество: {qty}\n"
                             f"💳 Списано: <b>{amount}</b>\n\n🔑 <b>Ваши ключи:</b>\n{key_lines}")
                     await bot.send_message(uid,notice)
                 except Exception as notify_error:
