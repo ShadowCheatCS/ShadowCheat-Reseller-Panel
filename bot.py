@@ -21,6 +21,8 @@ DEFAULT = {1: 50, 7: 200, 14: 350, 30: 500, 60: 900}
 
 def init():
     DB.executescript("""
+    CREATE TABLE IF NOT EXISTS oxide_stock(id INTEGER PRIMARY KEY AUTOINCREMENT, days INTEGER NOT NULL, key TEXT UNIQUE NOT NULL, added_by INTEGER);
+    
     CREATE TABLE IF NOT EXISTS users(uid INTEGER PRIMARY KEY, username TEXT, first_name TEXT, access INTEGER DEFAULT 0, role TEXT DEFAULT 'user', rights TEXT DEFAULT '', balance REAL DEFAULT 0, currency TEXT DEFAULT 'USD');
     CREATE TABLE IF NOT EXISTS prices(days INTEGER PRIMARY KEY, rub REAL NOT NULL);
     CREATE TABLE IF NOT EXISTS stock(id INTEGER PRIMARY KEY AUTOINCREMENT, days INTEGER, key TEXT UNIQUE, added_by INTEGER);
@@ -304,16 +306,70 @@ async def main():
 
     @dp.callback_query(F.data=="cats")
     async def cats(c:CallbackQuery):
-        await c.message.edit_text("🛍️ <b>Категории</b>\n\nВыберите продукт:",reply_markup=kb([("🔥 CounterFlame","product"),("🌿 Oxide Android","category:oxide_android"),("🖥 Oxide PC","category:oxide_pc"),("⬅️ Назад","menu")])); await c.answer()
+        await c.message.edit_text("🛍️ <b>Категории</b>\n\nВыберите продукт:",reply_markup=kb([("🔥 CounterFlame","product"),("🌿 Oxide Android","category:oxide_android"),("⬅️ Назад","menu")])); await c.answer()
 
-    @dp.callback_query(F.data.in_({"category:oxide_android", "category:oxide_pc"}))
+    OXIDE_LITE={1:50,7:300,30:600}
+    @dp.callback_query(F.data=="category:oxide_android")
     async def oxide_category(c:CallbackQuery):
-        if not get_user(c.from_user.id,c.from_user.username,c.from_user.first_name)["access"]:
-            return await c.answer("Доступ запрещён",show_alert=True)
-        name={"category:oxide_android":"🌿 Oxide Android","category:oxide_pc":"🖥 Oxide PC"}[c.data]
-        await c.message.edit_text(f"<b>{name}</b>\n\nТовары пока не добавлены.",reply_markup=kb([("⬅️ Назад","cats")]))
+        await c.message.edit_text("🌿 Oxide Android",reply_markup=kb([("Lite","oxide:lite"),("Vip","oxide:vip"),("⬅️ Назад","cats")])); await c.answer()
+
+    @dp.callback_query(F.data=="oxide:vip")
+    async def oxide_vip(c:CallbackQuery):
+        await c.message.edit_text("Oxide Android • Vip — тарифы пока не добавлены.",reply_markup=kb([("⬅️ Назад","category:oxide_android")])); await c.answer()
+
+    @dp.callback_query(F.data=="oxide:lite")
+    async def oxide_lite(c:CallbackQuery):
+        u=get_user(c.from_user.id); rows=[]
+        for d,rub in OXIDE_LITE.items():
+            n=DB.execute("SELECT COUNT(*) n FROM oxide_stock WHERE days=?",(d,)).fetchone()["n"]
+            rows.append((f"{d} дней — {fmt(rub,u['currency'])} (остаток {n})",f"oxidebuy:{d}"))
+        rows.append(("⬅️ Назад","category:oxide_android"))
+        await c.message.edit_text("🌿 Oxide Android • Lite",reply_markup=kb(rows)); await c.answer()
+
+    @dp.callback_query(F.data.startswith("oxidebuy:"))
+    async def oxide_buy(c:CallbackQuery):
+        d=int(c.data.split(":")[1]); u=get_user(c.from_user.id)
+        if not u["access"] or d not in OXIDE_LITE: return await c.answer("Доступ запрещён",show_alert=True)
+        price=OXIDE_LITE[d]
+        try:
+            DB.execute("BEGIN IMMEDIATE")
+            u=get_user(c.from_user.id)
+            item=DB.execute("SELECT id,key FROM oxide_stock WHERE days=? ORDER BY id LIMIT 1",(d,)).fetchone()
+            if not item: raise ValueError("Нет ключей в наличии")
+            if u["balance"]<price: raise ValueError("Недостаточно средств")
+            DB.execute("DELETE FROM oxide_stock WHERE id=?",(item["id"],))
+            DB.execute("UPDATE users SET balance=balance-? WHERE uid=?",(price,c.from_user.id))
+            DB.execute("INSERT INTO purchases(uid,days,qty,total,created) VALUES(?,?,?,?,?)",(c.from_user.id,d,1,price,datetime.utcnow().isoformat()))
+            DB.execute("INSERT INTO issued(uid,keys) VALUES(?,?)",(c.from_user.id,item["key"]))
+            DB.commit()
+        except ValueError as e:
+            DB.rollback(); return await c.answer(str(e),show_alert=True)
+        except Exception:
+            DB.rollback(); return await c.answer("Ошибка покупки",show_alert=True)
+        await c.message.answer(f"🎉 Oxide Android • Lite • {d} дней\n🔑 <code>{html.escape(item['key'])}</code>"); await c.answer("Куплено")
+
+    @dp.callback_query(F.data.startswith("stockpick:"))
+    async def stock_pick(c:CallbackQuery,state:FSMContext):
+        if not allowed(c.from_user.id,"stock"): return await c.answer("Недостаточно прав",show_alert=True)
+        part=c.data.split(":")[1]
+        if part=="categories":
+            await c.message.edit_text("Выберите категорию",reply_markup=kb([("CounterFlame","stockpick:counter"),("Oxide Android","stockpick:oxide"),("⬅️ Назад","admin")]))
+        elif part=="oxide":
+            await c.message.edit_text("Oxide Android",reply_markup=kb([("Lite","stockpick:lite"),("Vip (пока недоступно)","stockpick:vip"),("⬅️ Назад","stockpick:categories")]))
+        elif part in ("counter","lite"):
+            await state.update_data(stock_product=part)
+            await c.message.edit_text("Выберите период",reply_markup=kb([(str(d)+" дней",f"stockperiod:{d}") for d in (DEFAULT if part=="counter" else OXIDE_LITE)]+[("⬅️ Назад","stockpick:categories")]))
+        else: return await c.answer("Тарифы Vip пока не заданы",show_alert=True)
         await c.answer()
 
+    @dp.callback_query(F.data.startswith("stockperiod:"))
+    async def stock_period(c:CallbackQuery,state:FSMContext):
+        if not allowed(c.from_user.id,"stock"): return await c.answer("Недостаточно прав",show_alert=True)
+        d=int(c.data.split(":")[1]); data=await state.get_data(); product=data.get("stock_product")
+        if product not in ("counter","lite") or d not in (DEFAULT if product=="counter" else OXIDE_LITE): return await c.answer("Выберите категорию заново",show_alert=True)
+        await state.update_data(stock_days=d); await state.set_state(S.stock)
+        await c.message.answer(f"📦 {product} • {d} дней. Отправьте ключи по одному на строку.",reply_markup=kb([("⬅️ Назад","stockpick:categories")]))
+        await c.answer()
     @dp.callback_query(F.data=="product")
     async def product(c:CallbackQuery):
         u=get_user(c.from_user.id,c.from_user.username,c.from_user.first_name); rows=[]
@@ -537,12 +593,14 @@ async def main():
           "broadcast":"Отправьте текст рассылки.",
           "price":"Период и цена в рублях через пробел. Пример: 30 550",
           "access":"Укажите @username или Telegram ID и действие grant/revoke. Пример: @username grant",
-          "balance":"Укажите @username или Telegram ID и сумму для начисления в долларах. Например: @username 20. Сумма прибавится к текущему балансу.",
+          "balance":"Укажите @username или Telegram ID и сумму для начисления в долларах. Например: @username 20. Положительная сумма начисляет, отрицательная списывает. Пример: @username -5.",
           "promo":"balance сумма число_активаций [код] ИЛИ discount процент число_активаций [код]",
           "stock":"Первая строка — период (1/7/14/30/60), далее ключи по одному на строку.",
           "admin":"Укажите @username или Telegram ID пользователя для выдачи роли администратора.",
           "rights":"Укажите @username или Telegram ID и права через запятую: broadcast,price,access,balance,promo,stock,admins или all."
         }
+        if action=="stock":
+            await state.clear(); await c.message.answer("Выберите категорию",reply_markup=kb([("CounterFlame","stockpick:counter"),("Oxide Android","stockpick:oxide"),("⬅️ Назад","admin")])); return await c.answer()
         await state.set_state(states.get(action,getattr(S,action)))
         await c.message.answer(prompts[action]); await c.answer()
 
@@ -585,9 +643,10 @@ async def main():
         if not allowed(m.from_user.id,"balance"): return
         try:
             identifier,amount=m.text.split(); target=resolve_user(identifier); amount=float(amount)
-            if not target or amount<=0: raise ValueError()
+            if not target or amount==0: raise ValueError()
             uid=target["uid"]; rub_amount=amount*FX
             old_balance=float(target["balance"]); new_balance=old_balance+rub_amount
+            if new_balance<0: raise ValueError("Недостаточно баланса для списания")
             DB.execute("UPDATE users SET balance=balance+? WHERE uid=?",(rub_amount,uid)); DB.commit()
             await m.answer(f"✅ Начислено @{target['username'] or uid}: +${amount:.2f}.\nБыло: ${old_balance/FX:.2f}\nСтало: ${new_balance/FX:.2f}.")
             try: await bot.send_message(uid,f"💰 Вам начислено ${amount:.2f}. Текущий баланс: ${new_balance/FX:.2f}.")
@@ -610,13 +669,15 @@ async def main():
     async def stock(m:Message,state:FSMContext):
         if not allowed(m.from_user.id,"stock"): return
         try:
-            lines=m.text.strip().splitlines(); d=int(lines[0]); keys=[x.strip() for x in lines[1:] if x.strip()]
-            if d not in DEFAULT or not keys: raise ValueError()
+            data=await state.get_data(); product=data.get("stock_product"); d=data.get("stock_days"); keys=[x.strip() for x in m.text.splitlines() if x.strip()]
+            if product not in ("counter","lite") or d not in (DEFAULT if product=="counter" else OXIDE_LITE) or not keys: raise ValueError()
             added=0
             for key in keys:
-                try: DB.execute("INSERT INTO stock(days,key,added_by) VALUES(?,?,?)",(d,key,m.from_user.id)); added+=1
+                try:
+                    if DB.execute("SELECT 1 FROM stock WHERE key=? UNION ALL SELECT 1 FROM oxide_stock WHERE key=?",(key,key)).fetchone(): continue
+                    DB.execute("INSERT INTO "+("stock" if product=="counter" else "oxide_stock")+"(days,key,added_by) VALUES(?,?,?)",(d,key,m.from_user.id)); added+=1
                 except sqlite3.IntegrityError: pass
-            DB.commit(); await m.answer(f"Добавлено ключей: {added}, период {d} дней.")
+            DB.commit(); await state.clear(); await m.answer(f"Добавлено ключей: {added}, период {d} дней.")
         except: await m.answer("Первая строка — 1/7/14/30/60, далее каждый ключ с новой строки.")
         await state.clear()
 
