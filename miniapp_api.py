@@ -195,6 +195,16 @@ def create_app(db, token, fx, bot=None):
             db.rollback(); raise web.HTTPConflict(text=str(e))
         except Exception:
             db.rollback(); raise
+    async def software_status(req):
+        user=auth(req)
+        if not user:
+            raise web.HTTPUnauthorized()
+        row=db.execute("SELECT access FROM users WHERE uid=?",(int(user["id"]),)).fetchone()
+        if not row or not row["access"]:
+            raise web.HTTPForbidden()
+        rows=db.execute("SELECT product,status FROM soft_status").fetchall()
+        return web.json_response({"statuses":{item["product"]:item["status"] for item in rows}})
+
     app.router.add_get("/api/token",token_status)
     app.router.add_post("/api/token",rotate_token)
     app.router.add_post("/v1/keys",api_purchase)
