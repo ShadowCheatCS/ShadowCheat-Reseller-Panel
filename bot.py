@@ -565,28 +565,42 @@ async def main():
     async def profile_api(c:CallbackQuery):
         u=get_user(c.from_user.id,c.from_user.username,c.from_user.first_name)
         if not u["access"]: return await c.answer("Доступ запрещён",show_alert=True)
-        row=DB.execute("SELECT created FROM api_tokens WHERE uid=?",(c.from_user.id,)).fetchone()
-        status="Активен" if row else "Не создан"
-        await c.message.answer(f"🔑 <b>API-токен</b>\n\nСтатус: {status}\nТокен показывается только при создании. Новый токен заменяет старый и в боте, и в Mini App.\n\nНе передавайте токен другим людям.",
-            reply_markup=kb([("🔄 Создать / обновить","profile_api_rotate"),("🗑 Отозвать","profile_api_revoke"),("⬅️ Назад","profile")]))
+        rows=[]
+        for product,label in (("counterflame","🔥 CounterFlame"),("oxide_lite","🌿 Oxide Android • Lite")):
+            row=DB.execute("SELECT created FROM api_tokens WHERE uid=? AND product=?",(c.from_user.id,product)).fetchone()
+            rows.append((f"{label} — {'Активен' if row else 'Не создан'}",f"profile_api:{product}"))
+        await c.message.answer("🔑 <b>API-токены по категориям</b>\n\nУ каждой категории свой независимый токен. Создание или отзыв одного не влияет на другой.",
+            reply_markup=kb(rows+[("⬅️ Назад","profile")]))
         await c.answer()
 
-    @dp.callback_query(F.data.in_({"profile_api_rotate","profile_api_revoke"}))
+    @dp.callback_query(F.data.startswith("profile_api:"))
+    async def profile_api_category(c:CallbackQuery):
+        product=c.data.split(":",1)[1]
+        if product not in ("counterflame","oxide_lite"): return await c.answer("Неизвестная категория",show_alert=True)
+        label="CounterFlame" if product=="counterflame" else "Oxide Android • Lite"
+        row=DB.execute("SELECT created FROM api_tokens WHERE uid=? AND product=?",(c.from_user.id,product)).fetchone()
+        status="Активен" if row else "Не создан"
+        await c.message.answer(f"🔑 <b>{label} API</b>\nСтатус: {status}\nТокен показывается только при создании.",
+            reply_markup=kb([("🔄 Создать / обновить",f"profile_api_rotate:{product}"),("🗑 Отозвать",f"profile_api_revoke:{product}"),("⬅️ К категориям","profile_api")]))
+        await c.answer()
+
+    @dp.callback_query(F.data.startswith("profile_api_rotate:") | F.data.startswith("profile_api_revoke:"))
     async def profile_api_change(c:CallbackQuery):
         u=get_user(c.from_user.id,c.from_user.username,c.from_user.first_name)
         if not u["access"]: return await c.answer("Доступ запрещён",show_alert=True)
-        revoke=c.data=="profile_api_revoke"
-        if revoke:
-            DB.execute("DELETE FROM api_tokens WHERE uid=?",(c.from_user.id,))
-            message="🗑 API-токен отозван."
+        action,product=c.data.split(":",1)
+        if product not in ("counterflame","oxide_lite"): return await c.answer("Неизвестная категория",show_alert=True)
+        if action=="profile_api_revoke":
+            DB.execute("DELETE FROM api_tokens WHERE uid=? AND product=?",(c.from_user.id,product))
+            message="🗑 Токен категории отозван."
         else:
             import secrets, hashlib, time
             value="sc_"+secrets.token_urlsafe(32)
             digest=hashlib.sha256(value.encode()).hexdigest()
-            DB.execute("INSERT OR REPLACE INTO api_tokens(uid,digest,created) VALUES(?,?,?)",(c.from_user.id,digest,int(time.time())))
-            message=f"🔑 <b>Ваш API-токен</b>\n\n<code>{html.escape(value)}</code>\n\nСохраните его сейчас: повторно показать токен нельзя."
+            DB.execute("INSERT OR REPLACE INTO api_tokens(uid,product,digest,created) VALUES(?,?,?,?)",(c.from_user.id,product,digest,int(time.time())))
+            message=f"🔑 <b>Ваш токен ({'CounterFlame' if product=='counterflame' else 'Oxide Lite'})</b>\n\n<code>{html.escape(value)}</code>\n\nСохраните его сейчас: повторно показать токен нельзя."
         DB.commit()
-        await c.message.answer(message,reply_markup=kb([("⬅️ Назад к API","profile_api")]))
+        await c.message.answer(message,reply_markup=kb([("⬅️ К категориям","profile_api")]))
         await c.answer()
 
     @dp.callback_query(F.data=="enterpromo")
