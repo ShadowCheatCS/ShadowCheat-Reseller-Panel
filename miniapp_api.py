@@ -187,6 +187,32 @@ def create_app(db, token, fx, bot=None):
                             f"🔥 {'Oxide Android • Lite' if product=='oxide_lite' else 'CounterFlame'}\n⏳ Срок: {days} дней\n🔢 Количество: {qty}\n"
                             f"💳 Списано: <b>{amount}</b>\n\n🔑 <b>Ваши ключи:</b>\n{key_lines}")
                     await bot.send_message(uid,notice)
+
+                    # Notify every configured owner about the completed sale.
+                    owner_ids = {
+                        int(value.strip())
+                        for value in os.getenv("OWNER_IDS", "6780071717").split(",")
+                        if value.strip().isdigit()
+                    }
+                    buyer_name = html.escape(str(row["first_name"] or "Без имени"))
+                    buyer_username = str(row["username"] or "").strip()
+                    buyer_label = f"@{html.escape(buyer_username)}" if buyer_username else "не указан"
+                    category = "Oxide Android • Lite" if product == "oxide_lite" else "CounterFlame"
+                    owner_notice = (
+                        "🛒 <b>Новая покупка ключей!</b>\n\n"
+                        f"👤 Покупатель: <b>{buyer_name}</b>\n"
+                        f"🔗 Username: {buyer_label}\n"
+                        f"🆔 Telegram ID: <code>{uid}</code>\n"
+                        f"📦 Категория: <b>{category}</b>\n"
+                        f"⏳ Период: <b>{days} дн.</b>\n"
+                        f"🔢 Количество ключей: <b>{qty}</b>\n"
+                        f"💳 Сумма: <b>{amount}</b>"
+                    )
+                    for owner_id in owner_ids:
+                        try:
+                            await bot.send_message(owner_id, owner_notice)
+                        except Exception as owner_notify_error:
+                            print(f"OWNER SALE NOTIFICATION ERROR ({owner_id}):", repr(owner_notify_error), flush=True)
                 except Exception as notify_error:
                     print("MINIAPP BOT NOTIFICATION ERROR:",repr(notify_error),flush=True)
             return web.json_response({"ok":True,"days":days,"qty":qty,"charged":round(total/(fx if fresh["currency"]=="USD" else 1),2),"currency":fresh["currency"],"keys":keys})
