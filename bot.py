@@ -290,7 +290,7 @@ async def main():
         action=routes[m.text]
         if action=="admin" and get_user(m.from_user.id,m.from_user.username,m.from_user.first_name)["role"] not in ("admin","owner"):
             return await m.answer("⛔ Нет доступа к админ-панели.")
-        if action=="cats": await m.answer("🛍️ <b>Категории</b>",reply_markup=kb([("🔥 CounterFlame","product"),("🌿 Oxide Android","category:oxide_android"),("🖥 Oxide PC","category:oxide_pc")]))
+        if action=="cats": await m.answer("🛍️ <b>Категории</b>",reply_markup=kb([("🔥 CounterFlame","product"),("🌿 Oxide Android","category:oxide_android"),]))
         elif action=="profile":
             u=get_user(m.from_user.id,m.from_user.username,m.from_user.first_name)
             await m.answer(f"👤 <b>Твой профиль</b>\n\n🪪 @{u['username'] or 'не указан'}\n🆔 <code>{u['uid']}</code>\n💰 Баланс: <b>{fmt(u['balance'],u['currency'])}</b>",
