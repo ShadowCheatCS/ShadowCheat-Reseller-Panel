@@ -38,6 +38,7 @@ def create_app(db, token, fx, bot=None):
         return resp
 
     app=web.Application(middlewares=[cors])
+    db.execute("CREATE TABLE IF NOT EXISTS soft_status(product TEXT PRIMARY KEY, status TEXT NOT NULL)")
     db.execute('CREATE TABLE IF NOT EXISTS api_tokens(uid INTEGER PRIMARY KEY, digest TEXT NOT NULL, created INTEGER NOT NULL)')
     db.commit()
     reset_lock=asyncio.Lock()
@@ -199,6 +200,7 @@ def create_app(db, token, fx, bot=None):
     app.router.add_post("/v1/keys",api_purchase)
     app.router.add_post("/v1/keys/reset",api_reset)
     app.router.add_get("/api/me",me)
+    app.router.add_get("/api/software-status",software_status)
     app.router.add_get("/api/catalog",catalog)
     app.router.add_get("/api/purchases",history)
     app.router.add_post("/api/purchase",purchase)
