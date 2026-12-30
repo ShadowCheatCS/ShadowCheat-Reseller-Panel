@@ -490,6 +490,18 @@ async def main():
             await m.answer(text,reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
         else:
             await m.answer(text+"\n\n<i>Все ключи показаны выше. Ограничение Telegram не позволяет поместить их все в одну кнопку копирования.</i>")
+        buyer=get_user(uid)
+        username=("@"+buyer["username"].lstrip("@")) if buyer and buyer["username"] else "не указан"
+        owner_text=(
+            "🛒 <b>Новая покупка ключей в боте</b>\n\n"
+            f"👤 Покупатель: {html.escape(username)}\n"
+            f"🆔 Telegram ID: <code>{uid}</code>\n"
+            f"📦 Товар: {title}\n"
+            f"⏳ Срок: {d} дней\n"
+            f"🔢 Количество: {q}\n"
+            f"💳 Сумма: <b>{fmt(total,u['currency'])}</b>"
+        )
+        await notify_owners(bot,owner_text)
 
     @dp.message(S.qty)
     async def buy(m:Message,state:FSMContext):
