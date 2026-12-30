@@ -361,26 +361,33 @@ async def main():
         await c.message.edit_text(f"🌿 Oxide Android • Lite\nСтатус: {get_soft_status('oxide_lite')}",reply_markup=kb(rows)); await c.answer()
 
     @dp.callback_query(F.data.startswith("oxidebuy:"))
-    async def oxide_buy(c:CallbackQuery):
-        d=int(c.data.split(":")[1]); u=get_user(c.from_user.id)
+    async def oxide_buy(c:CallbackQuery,state:FSMContext):
+        d=int(c.data.split(":")[1]); u=get_user(c.from_user.id,c.from_user.username,c.from_user.first_name)
         if not u["access"] or d not in OXIDE_LITE: return await c.answer("Доступ запрещён",show_alert=True)
-        price=DB.execute("SELECT rub FROM oxide_prices WHERE days=?",(d,)).fetchone()["rub"]
-        try:
-            DB.execute("BEGIN IMMEDIATE")
-            u=get_user(c.from_user.id)
-            item=DB.execute("SELECT id,key FROM oxide_stock WHERE days=? ORDER BY id LIMIT 1",(d,)).fetchone()
-            if not item: raise ValueError("Нет ключей в наличии")
-            if u["balance"]<price: raise ValueError("Недостаточно средств")
-            DB.execute("DELETE FROM oxide_stock WHERE id=?",(item["id"],))
-            DB.execute("UPDATE users SET balance=balance-? WHERE uid=?",(price,c.from_user.id))
-            DB.execute("INSERT INTO purchases(uid,days,qty,total,created) VALUES(?,?,?,?,?)",(c.from_user.id,d,1,price,datetime.utcnow().isoformat()))
-            DB.execute("INSERT INTO issued(uid,keys) VALUES(?,?)",(c.from_user.id,item["key"]))
-            DB.commit()
-        except ValueError as e:
-            DB.rollback(); return await c.answer(str(e),show_alert=True)
-        except Exception:
-            DB.rollback(); return await c.answer("Ошибка покупки",show_alert=True)
-        await c.message.answer(f"🎉 Oxide Android • Lite • {d} дней\n🔑 <code>{html.escape(item['key'])}</code>"); await c.answer("Куплено")
+        p=DB.execute("SELECT rub FROM oxide_prices WHERE days=?",(d,)).fetchone()
+        if not p: return await c.answer("Тариф не найден",show_alert=True)
+        unit=float(p["rub"])
+        discount=DB.execute("SELECT percent FROM discounts WHERE uid=?",(c.from_user.id,)).fetchone()
+        if discount: unit*=1-discount["percent"]/100
+        available=DB.execute("SELECT COUNT(*) n FROM oxide_stock WHERE days=?",(d,)).fetchone()["n"]
+        affordable=int(u["balance"]//unit) if unit>0 else 0
+        maximum=min(available,affordable,100)
+        await state.update_data(days=d,product="oxide_lite")
+        await state.set_state(S.qty)
+        choices=[]
+        for amount,label in ((1,"🔑 1 ключ"),(5,"🔑 5 ключей"),(10,"🔑 10 ключей")):
+            if amount<=maximum: choices.append((label,f"qty:{amount}"))
+        if maximum>=1:
+            choices.extend([("💰 На весь баланс","qty:max"),("✏️ Другое количество","qty:custom")])
+            message=f"🌿 <b>Oxide Android • Lite • {d} дней</b>\n💵 Цена за ключ: <b>{fmt(unit,u['currency'])}</b>\n💰 Ваш баланс: <b>{fmt(u['balance'],u['currency'])}</b>\n📦 Доступно ключей: <b>{available}</b>\n\nВыберите количество:"
+        else:
+            reasons=[]
+            if available<1: reasons.append("На складе пока нет ключей этого срока.")
+            if affordable<1: reasons.append(f"Недостаточно баланса даже на один ключ. Нужно {fmt(unit,u['currency'])}, у вас {fmt(u['balance'],u['currency'])}.")
+            message=f"🌿 <b>Oxide Android • Lite • {d} дней</b>\n\n"+"\n".join(reasons)+"\n\nПополните баланс или выберите другой срок."
+        choices.append(("⬅️ Назад к тарифам","oxide:lite"))
+        await c.message.answer(message,reply_markup=kb(choices))
+        await c.answer()
 
     @dp.callback_query(F.data.startswith("stockpick:"))
     async def stock_pick(c:CallbackQuery,state:FSMContext):
@@ -476,7 +483,7 @@ async def main():
             DB.rollback(); return await m.answer("Ошибка покупки. Попробуйте позже.")
         await state.clear()
         title="Oxide Android • Lite" if product=="oxide_lite" else "CounterFlame"
-        text=f"🎉 <b>Покупка оформлена!</b>\n\n🌿 {title}\n⏳ Срок: {d} дней\n🔢 Количество: {q}\n💳 Списано: <b>{fmt(total,u['currency'])}</b>\n\n🔑 <b>Ваши ключи:</b>\n{lines}"
+        text=f"🎉 <b>Покупка оформлена!</b>\n\n{title}\n⏳ Срок: {d} дней\n🔢 Количество: {q}\n💳 Списано: <b>{fmt(total,u['currency'])}</b>\n\n🔑 <b>Ваши ключи:</b>\n{lines}"
         all_keys="\n".join(key.strip() for key in keys)
         if len(all_keys)<=256:
             buttons=[[InlineKeyboardButton(text="📋 Скопировать все ключи",copy_text=CopyTextButton(text=all_keys))]]
