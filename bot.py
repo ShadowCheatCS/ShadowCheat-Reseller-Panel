@@ -441,37 +441,48 @@ async def main():
     async def deliver_purchase(m:Message,state:FSMContext,q:int,uid:int=None):
         uid=uid or m.from_user.id
         if not 1<=q<=100: return await m.answer("Количество должно быть от 1 до 100.")
-        d=(await state.get_data()).get("days")
+        data=await state.get_data(); d=data.get("days"); product=data.get("product","counterflame")
         if not d: return await m.answer("Выберите срок покупки заново.")
+        if product not in ("counterflame","oxide_lite"): return await m.answer("Неизвестный товар.")
         u=get_user(uid)
-        p=DB.execute("SELECT rub FROM prices WHERE days=?",(d,)).fetchone()
+        price_table="oxide_prices" if product=="oxide_lite" else "prices"
+        stock_table="oxide_stock" if product=="oxide_lite" else "stock"
+        p=DB.execute(f"SELECT rub FROM {price_table} WHERE days=?",(d,)).fetchone()
+        if not p: return await m.answer("Тариф не найден.")
         discount=DB.execute("SELECT * FROM discounts WHERE uid=?",(uid,)).fetchone()
         unit=p["rub"]*(1-discount["percent"]/100) if discount else p["rub"]
         total=unit*q
-        stock=DB.execute("SELECT id,key FROM stock WHERE days=? ORDER BY id LIMIT ?",(d,q)).fetchall()
-        if len(stock)<q: return await m.answer(f"Недостаточно ключей. В наличии: {len(stock)}.")
-        if u["balance"]<total: return await m.answer(f"Недостаточно средств. Нужно {fmt(total,u['currency'])}; баланс {fmt(u['balance'],u['currency'])}.")
-        keys=[x["key"] for x in stock]
-        lines="\n".join(f"{i}. <code>{html.escape(key.strip())}</code>" for i,key in enumerate(keys,1))
-        if len(lines)>3700: return await m.answer("Ключи слишком длинные для одного сообщения. Уменьшите количество.")
-        DB.execute("DELETE FROM stock WHERE id IN (%s)" % ",".join("?"*q),[x["id"] for x in stock])
-        DB.execute("UPDATE users SET balance=balance-? WHERE uid=?",(total,uid))
-        DB.execute("INSERT INTO purchases(uid,days,qty,total,created) VALUES(?,?,?,?,?)",(uid,d,q,total,datetime.utcnow().isoformat()))
-        if discount:
-            DB.execute("UPDATE promos SET uses=uses-1 WHERE code=?",(discount["code"],))
-            DB.execute("INSERT OR IGNORE INTO promo_used VALUES(?,?)",(discount["code"],uid))
-            DB.execute("DELETE FROM discounts WHERE uid=?",(uid,))
-        DB.execute("INSERT INTO issued(uid,keys) VALUES(?,?)",(uid,"\n".join(keys)))
-        DB.commit(); await state.clear()
-        text=f"🎉 <b>Покупка оформлена!</b>\n\n🔥 CounterFlame\n⏳ Срок: {d} дней\n🔢 Количество: {q}\n💳 Списано: <b>{fmt(total,u['currency'])}</b>\n\n🔑 <b>Ваши ключи:</b>\n{lines}"
+        try:
+            DB.execute("BEGIN IMMEDIATE")
+            u=get_user(uid)
+            stock=DB.execute(f"SELECT id,key FROM {stock_table} WHERE days=? ORDER BY id LIMIT ?",(d,q)).fetchall()
+            if len(stock)<q: raise ValueError(f"Недостаточно ключей. В наличии: {len(stock)}.")
+            if u["balance"]<total: raise ValueError(f"Недостаточно средств. Нужно {fmt(total,u['currency'])}; баланс {fmt(u['balance'],u['currency'])}.")
+            keys=[x["key"] for x in stock]
+            lines="\n".join(f"{i}. <code>{html.escape(key.strip())}</code>" for i,key in enumerate(keys,1))
+            if len(lines)>3700: raise ValueError("Ключи слишком длинные для одного сообщения. Уменьшите количество.")
+            DB.execute(f"DELETE FROM {stock_table} WHERE id IN (%s)" % ",".join("?"*q),[x["id"] for x in stock])
+            DB.execute("UPDATE users SET balance=balance-? WHERE uid=?",(total,uid))
+            DB.execute("INSERT INTO purchases(uid,days,qty,total,created) VALUES(?,?,?,?,?)",(uid,d,q,total,datetime.utcnow().isoformat()))
+            if discount:
+                DB.execute("UPDATE promos SET uses=uses-1 WHERE code=?",(discount["code"],))
+                DB.execute("INSERT OR IGNORE INTO promo_used VALUES(?,?)",(discount["code"],uid))
+                DB.execute("DELETE FROM discounts WHERE uid=?",(uid,))
+            DB.execute("INSERT INTO issued(uid,keys) VALUES(?,?)",(uid,"\n".join(keys)))
+            DB.commit()
+        except ValueError as e:
+            DB.rollback(); return await m.answer(str(e))
+        except Exception:
+            DB.rollback(); return await m.answer("Ошибка покупки. Попробуйте позже.")
+        await state.clear()
+        title="Oxide Android • Lite" if product=="oxide_lite" else "CounterFlame"
+        text=f"🎉 <b>Покупка оформлена!</b>\n\n🌿 {title}\n⏳ Срок: {d} дней\n🔢 Количество: {q}\n💳 Списано: <b>{fmt(total,u['currency'])}</b>\n\n🔑 <b>Ваши ключи:</b>\n{lines}"
         all_keys="\n".join(key.strip() for key in keys)
         if len(all_keys)<=256:
             buttons=[[InlineKeyboardButton(text="📋 Скопировать все ключи",copy_text=CopyTextButton(text=all_keys))]]
             await m.answer(text,reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons))
         else:
-            await m.answer(
-                text+"\n\n<i>Все ключи показаны выше. Telegram ограничивает текст кнопки копирования 256 символами, поэтому одна кнопка не может вместить их все.</i>"
-            )
+            await m.answer(text+"\n\n<i>Все ключи показаны выше. Ограничение Telegram не позволяет поместить их все в одну кнопку копирования.</i>")
 
     @dp.message(S.qty)
     async def buy(m:Message,state:FSMContext):
@@ -487,10 +498,13 @@ async def main():
         if not d: return await c.answer("Сначала выберите период.",show_alert=True)
         if value=="custom":
             u=get_user(c.from_user.id,c.from_user.username,c.from_user.first_name)
-            p=DB.execute("SELECT rub FROM prices WHERE days=?",(d,)).fetchone()
+            product=data.get("product","counterflame")
+            price_table="oxide_prices" if product=="oxide_lite" else "prices"
+            stock_table="oxide_stock" if product=="oxide_lite" else "stock"
+            p=DB.execute(f"SELECT rub FROM {price_table} WHERE days=?",(d,)).fetchone()
             disc=DB.execute("SELECT percent FROM discounts WHERE uid=?",(c.from_user.id,)).fetchone()
             unit=p["rub"]*(1-disc["percent"]/100) if disc else p["rub"]
-            available=DB.execute("SELECT COUNT(*) n FROM stock WHERE days=?",(d,)).fetchone()["n"]
+            available=DB.execute(f"SELECT COUNT(*) n FROM {stock_table} WHERE days=?",(d,)).fetchone()["n"]
             maximum=min(available,int(u["balance"]//unit) if unit>0 else 0,100)
             if maximum<1: return await c.answer("Недостаточно баланса или ключей.",show_alert=True)
             await state.set_state(S.custom_qty)
@@ -498,10 +512,13 @@ async def main():
             return await c.answer()
         if value=="max":
             u=get_user(c.from_user.id)
-            p=DB.execute("SELECT rub FROM prices WHERE days=?",(d,)).fetchone()
+            product=data.get("product","counterflame")
+            price_table="oxide_prices" if product=="oxide_lite" else "prices"
+            stock_table="oxide_stock" if product=="oxide_lite" else "stock"
+            p=DB.execute(f"SELECT rub FROM {price_table} WHERE days=?",(d,)).fetchone()
             disc=DB.execute("SELECT percent FROM discounts WHERE uid=?",(c.from_user.id,)).fetchone()
             unit=p["rub"]*(1-disc["percent"]/100) if disc else p["rub"]
-            available=DB.execute("SELECT COUNT(*) n FROM stock WHERE days=?",(d,)).fetchone()["n"]
+            available=DB.execute(f"SELECT COUNT(*) n FROM {stock_table} WHERE days=?",(d,)).fetchone()["n"]
             q=min(available,int(u["balance"]//unit)) if unit>0 else 0
             if q<1: return await c.answer("Недостаточно баланса или ключей на складе.",show_alert=True)
         else: q=int(value)
