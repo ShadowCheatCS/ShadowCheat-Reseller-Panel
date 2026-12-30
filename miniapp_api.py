@@ -153,9 +153,7 @@ def create_app(db, token, fx, bot=None):
         if days not in (1,7,14,30,60) or not 1<=qty<=100: raise web.HTTPBadRequest(text="Invalid quantity or period")
         if product not in ("counterflame","oxide_lite"): raise web.HTTPBadRequest(text="Unknown product")
         if product=="oxide_lite":
-            oxide_prices={1:50,7:300,30:600}
-            if days not in oxide_prices: raise web.HTTPBadRequest(text="Unknown tariff")
-            cur={"rub":oxide_prices[days]}
+            cur=db.execute("SELECT rub FROM oxide_prices WHERE days=?",(days,)).fetchone()
         else: cur=db.execute("SELECT rub FROM prices WHERE days=?",(days,)).fetchone()
         if not cur: raise web.HTTPBadRequest(text="Unknown tariff")
         discount=db.execute("SELECT percent FROM discounts WHERE uid=?",(uid,)).fetchone()
